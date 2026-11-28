@@ -4,7 +4,7 @@
   const atlas = globalThis.RandomMap ??= {};
   const defaults = Object.freeze({
     seed: "cont-20261128", title: "", style: "ko", preset: "continent", scope: "country", waterLevel: 0, resolution: "balanced",
-    mapWidthKm: null, mapHeightKm: null, bathymetry: true,
+    mapWidthKm: null, mapHeightKm: null, bathymetry: false,
     seaLevel: 46, relief: 62, roughness: 48,
     get peakHeight() { return peakLimit(this.preset); },
     regionCount: 8, settlementCount: 17, riverCount: 8,

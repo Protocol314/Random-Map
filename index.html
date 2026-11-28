@@ -94,14 +94,26 @@
     </div>
   </header>
 
-  <main class="workspace">
-    <aside class="settings sheet" aria-label="세계 생성 설정">
+  <main class="workspace" id="workspace" data-panel="map">
+    <nav class="workspace-tabs" aria-label="작업공간 패널">
+      <button type="button" data-panel="settings" aria-controls="settings-panel" aria-pressed="false">설정</button>
+      <button type="button" data-panel="map" aria-controls="map-panel" aria-pressed="true">지도</button>
+      <button type="button" data-panel="places" aria-controls="places-panel" aria-pressed="false">지명</button>
+    </nav>
+
+    <aside class="settings sheet" id="settings-panel" aria-label="세계 생성 설정">
+      <div class="panel-heading settings-heading">
+        <h2>지도 설정</h2>
+        <button type="button" id="new-map" class="subtle-button new-map-button" title="불러온 지도를 비우고 가상 지도 시작">새 지도</button>
+      </div>
+      <nav class="settings-tabs" aria-label="지도 설정 탭">
+        <button type="button" data-settings-tab="basic" aria-controls="settings-basic" aria-pressed="true">일반</button>
+        <button type="button" data-settings-tab="terrain" aria-controls="settings-terrain" aria-pressed="false">지형</button>
+        <button type="button" data-settings-tab="details" aria-controls="settings-details" aria-pressed="false">세부</button>
+        <button type="button" data-settings-tab="data" aria-controls="settings-data" aria-pressed="false">데이터</button>
+      </nav>
       <form id="world-form" autocomplete="off">
-        <div class="panel-heading settings-heading">
-          <h2>지도 설정</h2>
-          <button type="button" id="new-map" class="subtle-button new-map-button" title="불러온 지도를 비우고 가상 지도 시작">새 지도</button>
-        </div>
-        <div class="form-fields">
+        <div class="form-fields panel-scroll" id="settings-basic" data-settings-page="basic">
           <label class="field" for="world-name"><span>지도 제목</span><input id="world-name" type="text" maxlength="64" placeholder="자동으로 생성"></label>
           <label class="field" for="scope"><span>지도 범주</span>
             <select id="scope">
@@ -130,6 +142,10 @@
               <option value="hanzi">한자</option>
             </select>
           </label>
+          <label class="field seed-field" for="seed"><span>시드</span><input id="seed" type="text" maxlength="13" spellcheck="false" required pattern="(cont|arch|peni|plat)-[0-9]{8}" value="cont-20261128" title="cont, arch, peni, plat 중 하나와 숫자 8자리"></label>
+          <small id="legacy-seed-note" class="source-note" hidden>이전 버전의 지형을 재현하려면 작업 파일을 사용하세요.</small>
+        </div>
+        <div class="form-fields panel-scroll" id="settings-terrain" data-settings-page="terrain" hidden>
           <fieldset class="preset-field" id="preset-field">
             <legend>지형 유형</legend>
             <div class="preset-grid">
@@ -144,45 +160,48 @@
             <label class="range-field" for="relief"><span>기복 <output for="relief" id="relief-value"></output></span><input id="relief" type="range" min="0" max="100" value="62"></label>
             <label class="range-field" for="roughness"><span>지형 거칠기 <output for="roughness" id="roughness-value"></output></span><input id="roughness" type="range" min="0" max="100" value="48"></label>
           </div>
-          <details class="advanced">
-            <summary>세부 생성 설정 <span aria-hidden="true">⌄</span></summary>
-            <fieldset class="generated-extent" id="generated-extent" aria-describedby="extent-note">
-              <legend>지도 크기</legend>
-              <div class="field-grid">
-                <label class="field" for="map-width"><span>가로 (km)</span><input id="map-width" type="number" inputmode="decimal" min="0.001" max="50000" step="any"></label>
-                <label class="field" for="map-height"><span>세로 (km)</span><input id="map-height" type="number" inputmode="decimal" min="0.001" max="50000" step="any"></label>
-              </div>
-              <p id="extent-note">비워 두면 범주의 기본 크기를 사용합니다.</p>
-            </fieldset>
-            <div class="bathymetry-settings" id="bathymetry-settings">
-              <label class="bathymetry-option" for="bathymetry"><input id="bathymetry" type="checkbox" aria-describedby="bathymetry-note" checked><span>해저 지형 생성</span></label>
-              <p id="bathymetry-note">지도 가장자리로 이어지는 수역에 해저를 생성합니다.</p>
+          <div class="bathymetry-settings" id="bathymetry-settings">
+            <label class="layer bathymetry-option" for="bathymetry"><input id="bathymetry" type="checkbox" role="switch" aria-describedby="bathymetry-note"><span>해저 지형 생성</span></label>
+            <p id="bathymetry-note">지도 가장자리로 이어지는 수역에 해저를 생성합니다.</p>
+          </div>
+          <label class="inline-field" id="generated-peak" for="peak-height">기준 최고 고도 <span><input type="number" id="peak-height" min="1000" max="7000" value="7000"> m</span></label>
+          <label class="inline-field" id="terrain-water" for="water-level" hidden>수면 기준 <span><input type="number" id="water-level" min="-12000" max="12000" value="0"> m</span></label>
+        </div>
+        <div class="form-fields panel-scroll" id="settings-details" data-settings-page="details" hidden>
+          <fieldset class="generated-extent" id="generated-extent" aria-describedby="extent-note">
+            <legend>지도 크기</legend>
+            <div class="field-grid">
+              <label class="field" for="map-width"><span>가로 (km)</span><input id="map-width" type="number" inputmode="decimal" min="0.001" max="50000" step="any"></label>
+              <label class="field" for="map-height"><span>세로 (km)</span><input id="map-height" type="number" inputmode="decimal" min="0.001" max="50000" step="any"></label>
             </div>
-            <label class="inline-field" id="generated-peak" for="peak-height">기준 최고 고도 <span><input type="number" id="peak-height" min="1000" max="7000" value="7000"> m</span></label>
-            <label class="inline-field" id="terrain-water" for="water-level" hidden>수면 기준 <span><input type="number" id="water-level" min="-12000" max="12000" value="0"> m</span></label>
-            <label class="inline-field" for="region-count">행정구역 <input type="number" id="region-count" min="3" max="24" value="8"></label>
-            <label class="inline-field" for="settlement-count">정착지 <input type="number" id="settlement-count" min="4" max="36" value="17"></label>
-            <label class="inline-field" for="river-count">하천 상한 <input type="number" id="river-count" min="0" max="16" value="8"></label>
-          </details>
+            <p id="extent-note">비워 두면 범주의 기본 크기를 사용합니다.</p>
+          </fieldset>
+          <label class="inline-field" for="region-count">행정구역 <input type="number" id="region-count" min="3" max="24" value="8"></label>
+          <label class="inline-field" for="settlement-count">정착지 <input type="number" id="settlement-count" min="4" max="36" value="17"></label>
+          <label class="inline-field" for="river-count">하천 상한 <input type="number" id="river-count" min="0" max="16" value="8"></label>
         </div>
         <div class="generation">
-          <label class="field seed-field" for="seed"><span>시드</span><input id="seed" type="text" maxlength="13" spellcheck="false" required pattern="(cont|arch|peni|plat)-[0-9]{8}" value="cont-20261128" title="cont, arch, peni, plat 중 하나와 숫자 8자리"></label>
-          <small id="legacy-seed-note" class="source-note" hidden>이전 버전의 지형을 재현하려면 작업 파일을 사용하세요.</small>
           <div class="generate-buttons">
             <button type="submit" id="generate" class="primary-button">지도 생성</button>
             <button type="button" id="random-seed" class="subtle-button" title="새로운 시드로 지도 생성">새 시드</button>
           </div>
         </div>
       </form>
-      <section class="source-panel" aria-labelledby="source-title">
+      <section class="source-panel panel-scroll" id="settings-data" data-settings-page="data" aria-labelledby="source-title" hidden>
         <h2 id="source-title">실제 지형</h2>
-        <div class="source-actions">
-          <button type="button" id="select-heightmap" class="subtle-button">높이맵 PNG</button>
-          <button type="button" id="select-geojson" class="subtle-button">GeoJSON</button>
+        <nav class="settings-tabs source-tabs" aria-label="데이터 설정 탭">
+          <button type="button" data-source-tab="files" aria-controls="data-files" aria-pressed="true">파일</button>
+          <button type="button" data-source-tab="elevation" aria-controls="data-elevation" aria-pressed="false">고도</button>
+          <button type="button" data-source-tab="coordinates" aria-controls="registration-form" aria-pressed="false">좌표</button>
+        </nav>
+        <div id="data-files" class="source-fields" data-source-page="files">
+          <div class="source-actions">
+            <button type="button" id="select-heightmap" class="subtle-button">높이맵 PNG</button>
+            <button type="button" id="select-geojson" class="subtle-button">GeoJSON</button>
+          </div>
+          <div id="source-list" class="source-list" hidden></div>
         </div>
-        <div id="source-list" class="source-list" hidden></div>
-        <details class="advanced import-fields">
-          <summary>높이맵·좌표 설정 <span aria-hidden="true">⌄</span></summary>
+        <div id="data-elevation" class="source-fields" data-source-page="elevation" hidden>
           <label class="field" for="height-encoding"><span>PNG 고도 인코딩</span>
             <select id="height-encoding">
               <option value="auto">자동 · 메타데이터/회색조</option>
@@ -195,6 +214,9 @@
             <label class="field" for="height-min"><span>검정 (m)</span><input id="height-min" type="number" min="-12000" max="12000" value="0"></label>
             <label class="field" for="height-max"><span>흰색 (m)</span><input id="height-max" type="number" min="-12000" max="12000" value="3000"></label>
           </div>
+          <p class="source-note">회색조 PNG에 고도 정보가 없다면 파일을 열기 전에 검정·흰색 값을 지정하세요.</p>
+        </div>
+        <form id="registration-form" class="source-fields" data-source-page="coordinates" autocomplete="off" hidden>
           <label class="field" for="registration"><span>높이맵 정렬</span>
             <select id="registration">
               <option value="auto">PNG 메타데이터 또는 GeoJSON 범위</option>
@@ -202,25 +224,22 @@
               <option value="size">가로·세로 거리 직접 지정</option>
             </select>
           </label>
-          <form id="registration-form" autocomplete="off">
-            <div class="field-grid" id="registration-bounds" hidden>
-              <label class="field" for="west"><span>서쪽 경도</span><input id="west" type="number" min="-180" max="180" step="any"></label>
-              <label class="field" for="east"><span>동쪽 경도</span><input id="east" type="number" min="-180" max="180" step="any"></label>
-              <label class="field" for="south"><span>남쪽 위도</span><input id="south" type="number" min="-90" max="90" step="any"></label>
-              <label class="field" for="north"><span>북쪽 위도</span><input id="north" type="number" min="-90" max="90" step="any"></label>
-            </div>
-            <div class="field-grid" id="registration-size" hidden>
-              <label class="field" for="source-width"><span>가로 (km)</span><input id="source-width" type="number" min="0.001" max="50000" step="any" value="480"></label>
-              <label class="field" for="source-height"><span>세로 (km)</span><input id="source-height" type="number" min="0.001" max="50000" step="any" value="336"></label>
-            </div>
-            <button type="submit" id="apply-registration" class="subtle-button">좌표 적용</button>
-          </form>
-          <p class="source-note">회색조 PNG에 고도 정보가 없다면 파일을 열기 전에 검정·흰색 값을 지정하세요.</p>
-        </details>
+          <div class="field-grid" id="registration-bounds" hidden>
+            <label class="field" for="west"><span>서쪽 경도</span><input id="west" type="number" min="-180" max="180" step="any"></label>
+            <label class="field" for="east"><span>동쪽 경도</span><input id="east" type="number" min="-180" max="180" step="any"></label>
+            <label class="field" for="south"><span>남쪽 위도</span><input id="south" type="number" min="-90" max="90" step="any"></label>
+            <label class="field" for="north"><span>북쪽 위도</span><input id="north" type="number" min="-90" max="90" step="any"></label>
+          </div>
+          <div class="field-grid" id="registration-size" hidden>
+            <label class="field" for="source-width"><span>가로 (km)</span><input id="source-width" type="number" min="0.001" max="50000" step="any" value="480"></label>
+            <label class="field" for="source-height"><span>세로 (km)</span><input id="source-height" type="number" min="0.001" max="50000" step="any" value="336"></label>
+          </div>
+          <button type="submit" id="apply-registration" class="subtle-button">좌표 적용</button>
+        </form>
       </section>
     </aside>
 
-    <section class="map-sheet sheet" aria-labelledby="map-title">
+    <section class="map-sheet sheet" id="map-panel" aria-labelledby="map-title">
       <div class="map-heading">
         <div class="map-title-group">
           <div class="map-kicker"><span id="scope-label">나라</span><span id="type-label">대륙</span><span id="style-label">한국어</span><span id="map-extent"></span></div>
@@ -237,59 +256,90 @@
           </div>
         </div>
       </div>
-      <div class="map-toolbar" aria-label="지도 레이어">
-        <div class="toolbar-layers">
-          <label class="layer"><input type="checkbox" id="show-borders" checked><span>경계</span></label>
-          <label class="layer"><input type="checkbox" id="show-labels" checked><span>지명</span></label>
-          <label class="layer"><input type="checkbox" id="show-settlements" checked><span>정착지</span></label>
-          <label class="layer"><input type="checkbox" id="show-rivers" checked><span>하천</span></label>
-          <label class="layer"><input type="checkbox" id="show-contours"><span>등고선</span></label>
-          <label class="layer" id="generated-layer" hidden><input type="checkbox" id="show-generated" checked><span>가상 요소</span></label>
-          <label class="layer" id="geo-layer" hidden><input type="checkbox" id="show-geo" checked><span>GeoJSON</span></label>
-        </div>
-        <div class="toolbar-display">
-          <label class="toolbar-select" id="terrain-style-control" for="terrain-style" hidden><span>3D 표시 방식</span>
-            <select id="terrain-style">
-              <option value="surface">표면 메시</option><option value="voxel">복셀 블록</option>
-            </select>
-          </label>
-          <label class="toolbar-select" for="palette"><span>색상</span>
-            <select id="palette"><option value="atlas">자연색</option><option value="topographic">고도색</option><option value="parchment">양피지</option></select>
-          </label>
-        </div>
-      </div>
-      <form id="voxel-settings" class="voxel-settings" autocomplete="off" hidden>
-        <label class="compact-field" for="voxel-block-size"><span>블록 가로 크기 (m)</span>
-          <input id="voxel-block-size" type="number" step="any" inputmode="decimal">
-        </label>
-        <label class="compact-field" for="voxel-layer-height"><span>층 높이 (m, 1×)</span>
-          <input id="voxel-layer-height" type="number" step="any" inputmode="decimal">
-        </label>
-        <button type="submit" class="text-button">블록 크기 적용</button>
-      </form>
-      <div class="map-edit-toolbar" role="group" aria-label="지도 편집 도구">
-        <div class="map-edit-actions">
-          <button type="button" id="edit-terrain" class="text-button" aria-controls="edit-tools" aria-pressed="false">지형 편집</button>
-          <button type="button" id="add-place" class="text-button" aria-controls="add-place-tools" aria-pressed="false">지명 추가</button>
-        </div>
-        <div class="edit-tools" id="edit-tools" hidden>
-          <div class="edit-controls">
-            <label class="range-field edit-radius" for="edit-radius"><span>브러시 반경 <output for="edit-radius" id="edit-radius-value"></output></span>
-              <input id="edit-radius" type="range" min="0.01" max="0.4" step="0.005" value="0.1">
-            </label>
-            <label class="compact-field" for="edit-delta"><span>높이 변화</span>
-              <select id="edit-delta"><option value="300">+300 m</option><option value="700" selected>+700 m</option><option value="1200">+1,200 m</option><option value="-300">−300 m</option><option value="-700">−700 m</option><option value="-1200">−1,200 m</option></select>
-            </label>
-            <div class="edit-history" role="group" aria-label="지형 편집 기록">
-              <button type="button" id="undo-edit" class="text-button" aria-keyshortcuts="Control+Z Meta+Z" disabled>작업 취소</button>
-              <button type="button" id="redo-edit" class="text-button" aria-keyshortcuts="Control+Shift+Z Meta+Shift+Z Control+Y Meta+Y" disabled>다시 실행</button>
+      <div class="map-tools">
+        <div class="map-toolbar" role="group" aria-label="지도 표시 도구">
+          <details class="map-menu" id="layer-menu">
+            <summary class="text-button">레이어 <span aria-hidden="true">⌄</span></summary>
+            <div class="map-menu-panel toolbar-layers panel-scroll">
+              <label class="layer"><input type="checkbox" role="switch" id="show-borders" checked><span>경계</span></label>
+              <label class="layer"><input type="checkbox" role="switch" id="show-labels" checked><span>지명</span></label>
+              <label class="layer"><input type="checkbox" role="switch" id="show-settlements" checked><span>정착지</span></label>
+              <label class="layer"><input type="checkbox" role="switch" id="show-rivers" checked><span>하천</span></label>
+              <label class="layer"><input type="checkbox" role="switch" id="show-contours"><span>등고선</span></label>
+              <label class="layer" id="generated-layer" hidden><input type="checkbox" role="switch" id="show-generated" checked><span>가상 요소</span></label>
+              <label class="layer" id="geo-layer" hidden><input type="checkbox" role="switch" id="show-geo" checked><span>GeoJSON</span></label>
+              <label class="layer" id="imported-contour-layer" hidden><input type="checkbox" role="switch" id="show-imported-contours" checked><span>원본 등고선</span></label>
             </div>
-          </div>
-          <p>클릭하거나 Shift + 왼쪽 드래그로 지형을 편집합니다. 드래그 중 높낮이가 바뀌고, 마우스를 놓으면 한 작업으로 적용됩니다. Esc로 취소합니다.</p>
+          </details>
+          <details class="map-menu" id="view-menu">
+            <summary class="text-button">보기 설정 <span aria-hidden="true">⌄</span></summary>
+            <div class="map-menu-panel view-settings panel-scroll">
+              <div class="view-fields">
+                <label class="toolbar-select" for="palette"><span>색상</span>
+                  <select id="palette"><option value="atlas">자연색</option><option value="topographic">고도색</option><option value="parchment">양피지</option></select>
+                </label>
+                <label class="compact-field" for="viewport-size"><span>화면 크기</span>
+                  <select id="viewport-size"><option value="compact">작게</option><option value="normal" selected>기본</option><option value="large">크게</option></select>
+                </label>
+                <label class="compact-field" for="map-resolution"><span>해상도</span>
+                  <select id="map-resolution"><option value="balanced">기본 · 161 × 113</option><option value="high">높음 · 321 × 225</option><option value="ultra">매우 높음 · 481 × 337</option></select>
+                </label>
+                <label class="compact-field" for="contour-interval"><span>등고선 간격</span>
+                  <select id="contour-interval"><option value="50">50 m</option><option value="100">100 m</option><option value="200" selected>200 m</option><option value="300">300 m</option><option value="500">500 m</option></select>
+                </label>
+                <label class="compact-field" for="exaggeration"><span>수직 배율</span>
+                  <select id="exaggeration"><option value="0.5">0.5×</option><option value="1" selected>1×</option><option value="1.5">1.5×</option><option value="2">2×</option><option value="3">3×</option></select>
+                </label>
+                <label class="compact-field" for="contour-style"><span>등고선 굵기</span>
+                  <select id="contour-style"><option value="subtle">가는 선</option><option value="standard" selected>보통</option><option value="bold">굵은 선</option></select>
+                </label>
+              </div>
+              <div class="scale-controls" id="terrain-style-control" hidden>
+                <span id="terrain-style-label">3D 표시 방식</span>
+                <div class="mode-switch" role="group" aria-labelledby="terrain-style-label">
+                  <button type="button" data-terrain-style="surface" aria-pressed="true">표면 메시</button>
+                  <button type="button" data-terrain-style="voxel" aria-pressed="false">복셀 블록</button>
+                </div>
+              </div>
+              <form id="voxel-settings" class="voxel-settings" autocomplete="off" hidden>
+                <label class="compact-field" for="voxel-block-size"><span>블록 가로 크기 (m)</span>
+                  <input id="voxel-block-size" type="number" step="any" inputmode="decimal">
+                </label>
+                <label class="compact-field" for="voxel-layer-height"><span>층 높이 (m, 1×)</span>
+                  <input id="voxel-layer-height" type="number" step="any" inputmode="decimal">
+                </label>
+                <button type="submit" class="text-button">블록 크기 적용</button>
+              </form>
+            </div>
+          </details>
         </div>
-        <div class="edit-tools" id="add-place-tools" hidden>
-          <label class="compact-field" for="new-place-name"><span>새 지명</span><input type="text" id="new-place-name" maxlength="64" placeholder="비워 두면 자동 지정"></label>
-          <p>지도에서 지명을 놓을 위치를 클릭하세요. Esc로 종료합니다.</p>
+        <div class="map-edit-toolbar">
+          <div class="map-edit-actions" role="group" aria-label="지도 편집 도구">
+            <button type="button" id="edit-terrain" class="text-button" aria-controls="edit-tools" aria-pressed="false">지형 편집</button>
+            <button type="button" id="add-place" class="text-button" aria-controls="add-place-tools" aria-pressed="false">지명 추가</button>
+          </div>
+          <div class="edit-tools" id="edit-tools" hidden>
+            <div class="edit-controls">
+              <label class="range-field edit-radius" for="edit-radius"><span>브러시 반경 <output for="edit-radius" id="edit-radius-value"></output></span>
+                <input id="edit-radius" type="range" min="0.01" max="0.4" step="0.005" value="0.1">
+              </label>
+              <label class="compact-field" for="edit-delta"><span>높이 변화</span>
+                <select id="edit-delta"><option value="300">+300 m</option><option value="700" selected>+700 m</option><option value="1200">+1,200 m</option><option value="-300">−300 m</option><option value="-700">−700 m</option><option value="-1200">−1,200 m</option></select>
+              </label>
+              <div class="edit-history" role="group" aria-label="지형 편집 기록">
+                <button type="button" id="undo-edit" class="text-button" aria-keyshortcuts="Control+Z Meta+Z" disabled>작업 취소</button>
+                <button type="button" id="redo-edit" class="text-button" aria-keyshortcuts="Control+Shift+Z Meta+Shift+Z Control+Y Meta+Y" disabled>다시 실행</button>
+              </div>
+            </div>
+            <details class="edit-help">
+              <summary>편집 도움말 <span aria-hidden="true">⌄</span></summary>
+              <p>클릭하거나 Shift + 왼쪽 드래그로 지형을 편집합니다. 드래그 중 높낮이가 바뀌고, 마우스를 놓으면 한 작업으로 적용됩니다. Esc로 취소합니다.</p>
+            </details>
+          </div>
+          <div class="edit-tools" id="add-place-tools" hidden>
+            <label class="compact-field" for="new-place-name"><span>새 지명</span><input type="text" id="new-place-name" maxlength="64" placeholder="비워 두면 자동 지정"></label>
+            <p>지도에서 지명을 놓을 위치를 클릭하세요. Esc로 종료합니다.</p>
+          </div>
         </div>
       </div>
       <div class="map-viewport" id="viewport" data-size="normal">
@@ -312,28 +362,10 @@
         </div>
         <span class="view-hint" id="view-hint">클릭하여 지점 탐색</span>
       </div>
-      <div class="view-settings">
-        <label class="compact-field" for="viewport-size"><span>화면 크기</span>
-          <select id="viewport-size"><option value="compact">작게</option><option value="normal" selected>기본</option><option value="large">크게</option></select>
-        </label>
-        <label class="compact-field" for="map-resolution"><span>해상도</span>
-          <select id="map-resolution"><option value="balanced">기본 · 161 × 113</option><option value="high">높음 · 321 × 225</option><option value="ultra">매우 높음 · 481 × 337</option></select>
-        </label>
-        <label class="compact-field" for="contour-interval"><span>등고선 간격</span>
-          <select id="contour-interval"><option value="50">50 m</option><option value="100">100 m</option><option value="200" selected>200 m</option><option value="300">300 m</option><option value="500">500 m</option></select>
-        </label>
-        <label class="compact-field" for="exaggeration"><span>수직 배율</span>
-          <select id="exaggeration"><option value="0.5">0.5×</option><option value="1" selected>1×</option><option value="1.5">1.5×</option><option value="2">2×</option><option value="3">3×</option></select>
-        </label>
-        <label class="compact-field" for="contour-style"><span>등고선 굵기</span>
-          <select id="contour-style"><option value="subtle">가는 선</option><option value="standard" selected>보통</option><option value="bold">굵은 선</option></select>
-        </label>
-        <label class="layer" id="imported-contour-layer" hidden><input type="checkbox" id="show-imported-contours" checked><span>원본 등고선</span></label>
-      </div>
       <div class="map-legend" id="legend" aria-label="지도 범례"></div>
     </section>
 
-    <aside class="gazetteer sheet" aria-labelledby="gazetteer-title">
+    <aside class="gazetteer sheet" id="places-panel" aria-labelledby="gazetteer-title">
       <div class="panel-heading">
         <h2 id="gazetteer-title">지명 목록</h2>
       </div>
@@ -351,9 +383,9 @@
         <span class="search-icon" aria-hidden="true"></span>
         <input type="search" id="place-search" aria-label="지명 검색" placeholder="지명 검색" maxlength="64">
       </label>
-      <div id="place-list" class="place-list"></div>
+      <div id="place-list" class="place-list panel-scroll" tabindex="0" role="region" aria-label="지명 목록"></div>
       <div id="list-pages" class="list-pages" hidden></div>
-      <section id="place-detail" class="place-detail" aria-label="선택한 지명 정보" hidden></section>
+      <section id="place-detail" class="place-detail panel-scroll" aria-label="선택한 지명 정보" hidden></section>
     </aside>
   </main>
   <div class="status" id="status" role="status" aria-live="polite"></div>

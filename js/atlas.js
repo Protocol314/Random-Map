@@ -26,6 +26,10 @@
   };
   const layers = { borders: "show-borders", labels: "show-labels", settlements: "show-settlements", rivers: "show-rivers", contours: "show-contours" };
   const extentFields = { mapWidthKm: "map-width", mapHeightKm: "map-height" };
+  const workspace = element("workspace");
+  const worldForm = element("world-form");
+  const settingsPages = document.querySelectorAll("[data-settings-page]");
+  const sourcePages = document.querySelectorAll("[data-source-page]");
   const canvas2d = element("map-2d");
   const canvas3d = element("map-3d");
   let settings = files.newMapSettings(i18n.language);
@@ -79,6 +83,29 @@
     for (const button of document.querySelectorAll(selector)) {
       button.setAttribute("aria-pressed", String(button.dataset[dataKey] === value));
     }
+  }
+
+  function showWorkspacePanel(panel) {
+    const active = document.activeElement;
+    workspace.dataset.panel = panel;
+    pressed("button[data-panel]", "panel", panel);
+    if (workspace.contains(active) && !active.getClientRects().length) {
+      document.querySelector(`button[data-panel="${panel}"]`)?.focus({ preventScroll: true });
+    }
+    if (panel === "map") display.resize();
+    else if (brushGesture && !element("viewport").getClientRects().length) clearBrush();
+    if (panel === "places") scrollToSelectedPlace();
+  }
+
+  function showSettingsTab(tab) {
+    for (const page of settingsPages) page.hidden = page.dataset.settingsPage !== tab;
+    worldForm.hidden = tab === "data";
+    pressed("button[data-settings-tab]", "settingsTab", tab);
+  }
+
+  function showSourceTab(tab) {
+    for (const page of sourcePages) page.hidden = page.dataset.sourcePage !== tab;
+    pressed("button[data-source-tab]", "sourceTab", tab);
   }
 
   function updateRanges() {
@@ -208,7 +235,7 @@
     element("terrain-scale-switch").hidden = view.mode !== "3d";
     pressed("[data-terrain-scale]", "terrainScale", view.terrainScale);
     element("terrain-style-control").hidden = view.mode !== "3d" || onlyVectors;
-    element("terrain-style").value = view.terrainStyle;
+    pressed("[data-terrain-style]", "terrainStyle", view.terrainStyle);
     updateNameScriptControl();
     updateVoxelControls();
     for (const [key, id] of Object.entries(layers)) element(id).checked = view[key];
@@ -473,6 +500,16 @@
     }
   }
 
+  function scrollToSelectedPlace() {
+    const list = element("place-list");
+    const row = list.querySelector('[aria-pressed="true"]');
+    if (!row || !list.clientHeight) return;
+    const bounds = list.getBoundingClientRect();
+    const item = row.getBoundingClientRect();
+    if (item.top < bounds.top) list.scrollTop += item.top - bounds.top;
+    else if (item.bottom > bounds.bottom) list.scrollTop += item.bottom - bounds.bottom;
+  }
+
   function selectPlace(type, id, fromMap = false) {
     const place = findPlace(type, id);
     selected = place ? { type, id } : null;
@@ -488,9 +525,7 @@
     renderDetail();
     updateHint();
     draw();
-    if (fromMap && place) {
-      element("place-list").querySelector('[aria-pressed="true"]')?.scrollIntoView({ block: "nearest", container: "nearest" });
-    }
+    if (fromMap && place) scrollToSelectedPlace();
   }
 
   function updateEditHistory() {
@@ -731,12 +766,17 @@
     const nextSource = !sameWorld && !isImported ? { ...source, labels: [] } : source;
     if (!buildWorld(draft, nextRenames, sameWorld, nextSource)) return;
     writeSettings();
+    showWorkspacePanel("map");
     display.resetCamera();
     feedback("지도를 생성했습니다.");
   }
 
   function exportMap(kind) {
     const title = settings.title || autoTitle;
+    if (kind === "image" || (kind === "mesh" && showsVoxels())) {
+      showWorkspacePanel("map");
+      draw();
+    }
     if (kind === "project") return [files.project(settings, view, renames, source), "json"];
     if (kind === "heightmap") return [files.heightmap(world), "height.png"];
     if (kind === "mesh") {
@@ -756,11 +796,25 @@
     return [files.canvasImage(canvas, element("map-title").textContent, subtitle, display.heading()), "png"];
   }
 
-  element("world-form").addEventListener("submit", (event) => {
+  for (const button of document.querySelectorAll("button[data-panel]")) {
+    button.addEventListener("click", () => showWorkspacePanel(button.dataset.panel));
+  }
+  for (const button of document.querySelectorAll("button[data-settings-tab]")) {
+    button.addEventListener("click", () => showSettingsTab(button.dataset.settingsTab));
+  }
+  for (const button of document.querySelectorAll("button[data-source-tab]")) {
+    button.addEventListener("click", () => showSourceTab(button.dataset.sourceTab));
+  }
+  worldForm.addEventListener("invalid", (event) => {
+    const invalid = worldForm.querySelector("input:invalid, select:invalid");
+    const tab = event.target.closest("[data-settings-page]")?.dataset.settingsPage;
+    if (event.target === invalid && tab) showSettingsTab(tab);
+  }, true);
+  worldForm.addEventListener("submit", (event) => {
     event.preventDefault();
     applyDraft();
   });
-  element("world-form").addEventListener("input", (event) => {
+  worldForm.addEventListener("input", (event) => {
     if (event.target.id === "name-script") return;
     const fromSeed = files.presetForSeed(element("seed").value);
     if (fromSeed) setDraftPreset(fromSeed, true);
@@ -777,6 +831,8 @@
         source: geography.empty(),
         renames: [],
       }, "settlement")) return;
+      showSettingsTab("basic");
+      showSourceTab("files");
       element("height-encoding").selectedIndex = 0;
       for (const id of ["height-min", "height-max"]) element(id).value = element(id).defaultValue;
       updateImportOptions();
@@ -785,7 +841,7 @@
   });
   element("random-seed").addEventListener("click", () => {
     element("seed").value = files.randomSeed(preset);
-    if (element("world-form").reportValidity()) applyDraft();
+    if (worldForm.reportValidity()) applyDraft();
   });
   for (const button of document.querySelectorAll("[data-preset]")) {
     button.addEventListener("click", () => {
@@ -830,10 +886,12 @@
     view.palette = element("palette").value;
     refreshView();
   });
-  element("terrain-style").addEventListener("change", () => {
-    view.terrainStyle = element("terrain-style").value;
-    refreshView();
-  });
+  for (const button of document.querySelectorAll("[data-terrain-style]")) {
+    button.addEventListener("click", () => {
+      view.terrainStyle = button.dataset.terrainStyle;
+      refreshView();
+    });
+  }
   element("voxel-settings").addEventListener("submit", (event) => {
     event.preventDefault();
     view = files.normalizeView({
@@ -1022,8 +1080,14 @@
     element("bathymetry-settings").hidden = actual;
     element("bathymetry").disabled = actual;
     element("terrain-water").hidden = !source.heightmap;
+    const onlyVectors = world.sourceKind === "vectors";
     for (const id of ["region-count", "settlement-count", "river-count"]) {
-      element(id).closest(".inline-field").hidden = world.sourceKind === "vectors";
+      element(id).closest(".inline-field").hidden = onlyVectors;
+    }
+    for (const tab of ["terrain", "details"]) {
+      const button = document.querySelector(`button[data-settings-tab="${tab}"]`);
+      button.hidden = onlyVectors;
+      if (onlyVectors && button.getAttribute("aria-pressed") === "true") showSettingsTab("data");
     }
   }
 
@@ -1042,6 +1106,7 @@
       if (registration.mode !== mode) throw new Error("유효한 가로·세로 거리를 입력하세요.");
       if (buildWorld(settings, renames, true, { ...source, registration })) {
         writeRegistration();
+        showWorkspacePanel("map");
         display.resetCamera();
         feedback("지도 좌표를 적용했습니다.");
       }
@@ -1076,6 +1141,7 @@
     writeSettings();
     writeRegistration();
     renderList();
+    showWorkspacePanel("map");
     display.resetCamera();
     return true;
   }
@@ -1132,6 +1198,7 @@
         renderList();
         writeRegistration();
         updateDraftState();
+        showWorkspacePanel("map");
         display.resetCamera();
         feedback("PNG 높이맵을 불러왔습니다.");
       }
@@ -1162,6 +1229,7 @@
         renderList();
         writeRegistration();
         updateDraftState();
+        showWorkspacePanel("map");
         display.resetCamera();
         feedback(world.geo.labels.some((item) => item.kind !== "custom")
           ? "GeoJSON을 불러왔습니다." : "GeoJSON을 불러왔습니다. 현재 지도 범위에 표시할 도형이 없습니다.");
@@ -1171,7 +1239,7 @@
   const exportMenu = element("export-menu");
   const loadMenu = element("load-menu");
   const exampleMenu = element("example-menu");
-  const menus = [exportMenu, loadMenu, exampleMenu];
+  const menus = [exportMenu, loadMenu, exampleMenu, element("layer-menu"), element("view-menu")];
   document.addEventListener("click", (event) => {
     for (const menu of menus) if (!menu.contains(event.target)) menu.open = false;
   });
@@ -1179,7 +1247,7 @@
     if (event.key !== "Escape" || !menu.open) return;
     event.preventDefault();
     menu.open = false;
-    menu.querySelector("summary").focus();
+    menu.querySelector("summary").focus({ preventScroll: true });
   });
 
   function findExample(id) {

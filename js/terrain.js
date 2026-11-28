@@ -1021,7 +1021,7 @@
     };
     const { mapWidthKm, mapHeightKm } = settings;
     const elevation = source ? importedElevation(grid, source) : createHeightfield(grid, settings);
-    const bathymetry = !source && options.bathymetry !== false;
+    const bathymetry = !source && options.bathymetry === true;
     const world = { width, height, elevation, scope, sourceKind, waterLevel, resolution, bathymetry };
     if (sourceKind === 'vectors') {
       return {
