@@ -13,6 +13,8 @@
     "settlement-area": "정착지 영역", castle: "성", wall: "성곽" };
   const settlementKinds = ["capital", "city", "town", "village"];
   const mapSymbolKinds = new Set([...settlementKinds, "road", "settlement-area", "castle", "wall"]);
+  const roadClassLabels = { major: "주요 도로", regular: "일반 도로", trail: "오솔길" };
+  const roadClassOf = (road) => files.roadClasses.includes(road.roadClass) ? road.roadClass : "regular";
   let integer;
   let decimal;
   let distanceNumber;
@@ -38,6 +40,7 @@
   const layoutDialog = element("settlement-dialog");
   const roadTarget = element("road-target");
   const roadConnection = element("road-connection");
+  const roadClassSelect = element("road-class");
   const settingsPages = document.querySelectorAll("[data-settings-page]");
   const sourcePages = document.querySelectorAll("[data-source-page]");
   const canvas2d = element("map-2d");
@@ -318,7 +321,7 @@
     element("elevation-stat").textContent = hasElevation ? `${integer.format(world.stats.maxElevation)} m` : "-";
   }
 
-  function mapSymbol(kind, inLegend) {
+  function mapSymbol(kind, inLegend, roadClass) {
     const canvas = node("canvas", undefined, inLegend ? "legend-symbol" : "place-map-symbol");
     const width = inLegend ? 26 : 20;
     const height = 18;
@@ -328,7 +331,7 @@
     canvas.setAttribute("aria-hidden", "true");
     const ctx = canvas.getContext("2d");
     ctx.scale(canvas.width / width, canvas.height / height);
-    renderer.drawMapSymbol(ctx, kind, width / 2, height / 2, inLegend ? view.palette : "atlas");
+    renderer.drawMapSymbol(ctx, kind, width / 2, height / 2, inLegend ? view.palette : "atlas", roadClass);
     return canvas;
   }
 
@@ -341,8 +344,14 @@
     for (const place of imported) if (place.kind === "settlement" && place.placeType) ranks.add(place.placeType);
     const items = settlementKinds.filter((kind) => ranks.has(kind)).map((kind) => [kind, kindLabels[kind]]);
     const layout = generated ? world.infrastructure : null;
+    if (view.roads) {
+      const classes = new Set(layout?.roads.map(roadClassOf));
+      for (const place of imported) if (place.kind === "road") classes.add(roadClassOf(place));
+      for (const roadClass of files.roadClasses) {
+        if (classes.has(roadClass)) items.push(["road", roadClassLabels[roadClass], undefined, roadClass]);
+      }
+    }
     const facilities = {
-      road: layout?.roads.length,
       "settlement-area": layout?.areas.length,
       castle: layout?.castles.length,
       wall: layout?.castles.some((castle) => castle.wall.length > 1),
@@ -362,9 +371,9 @@
     if (view.geo && source.geojson) items.push(["vector", "GeoJSON"]);
     if (view.geo && view.importedContours && !element("imported-contour-layer").hidden) items.push(["contour", "원본 등고선"]);
     if (source.labels.length) items.push(["custom", "가상 지명"]);
-    legendBox.replaceChildren(...items.map(([kind, text, values]) => {
+    legendBox.replaceChildren(...items.map(([kind, text, values, roadClass]) => {
       const key = node("span", undefined, "legend-item");
-      const symbol = mapSymbolKinds.has(kind) ? mapSymbol(kind, true) : node("i", undefined, `legend-swatch ${kind}`);
+      const symbol = mapSymbolKinds.has(kind) ? mapSymbol(kind, true, roadClass) : node("i", undefined, `legend-swatch ${kind}`);
       key.append(symbol, document.createTextNode(t(text, values)));
       return key;
     }));
@@ -400,6 +409,7 @@
 
   function placeLabel(type, item) {
     if (type === "geo" && item.kind === "settlement" && item.placeType) return t(kindLabels[item.placeType]);
+    if (type === "geo" && item.kind === "road") return t(roadClassLabels[roadClassOf(item)]);
     if (type === "geo") return t(geoLabels[item.kind] || geoLabels[item.geometry === "point" ? "place" : "area"]);
     if (type === "region") return t(regionLabels[item.kind] || kindLabels.region);
     return t(kindLabels[type === "settlement" ? item.kind : type]);
@@ -453,7 +463,7 @@
       const row = node("button", undefined, "place-row");
       const marker = type === "geo" && place.kind === "settlement" ? place.placeType : place.kind;
       const kind = type === "settlement" || marker === "custom" ? marker : type;
-      const symbol = mapSymbolKinds.has(marker) ? mapSymbol(marker, false) : node("span", undefined, `place-symbol ${kind}`);
+      const symbol = mapSymbolKinds.has(marker) ? mapSymbol(marker, false, place.roadClass) : node("span", undefined, `place-symbol ${kind}`);
       row.type = "button";
       row.setAttribute("aria-pressed", String(selected?.type === type && selected.id === place.id));
       row.append(symbol, node("strong", placeName(type, place)), node("small", placeLabel(type, place)));
@@ -580,13 +590,27 @@
     return road.a === pair.a && road.b === pair.b;
   }
 
+  function findRoad(pair) {
+    return pair && world.infrastructure.roads.find((road) => matchesRoad(road, pair));
+  }
+
+  function updateRoadClassControl(road = findRoad(roadPair())) {
+    const rule = roadConnection.value;
+    roadClassSelect.disabled = roadConnection.disabled || rule === "off" || (rule === "auto" && !road);
+  }
+
   function updateRoadConnection() {
     const pair = roadPair();
     const override = pair && settings.infrastructureEdits.connections.find((road) => matchesRoad(road, pair));
+    const road = findRoad(pair);
     roadConnection.disabled = !pair;
-    roadConnection.value = override ? (override.enabled ? "on" : "off") : "auto";
-    const roadExists = pair && world.infrastructure.roads.some((road) => matchesRoad(road, pair));
-    element("road-connection-status").textContent = pair ? t(roadExists ? "도로가 연결되어 있습니다." : "연결된 도로가 없습니다.") : "";
+    roadConnection.value = override?.enabled === undefined ? "auto" : override.enabled ? "on" : "off";
+    roadClassSelect.value = override?.roadClass ?? "auto";
+    updateRoadClassControl(road);
+    element("road-connection-status").textContent = road
+      ? t("현재 도로 · {kind}", { kind: t(roadClassLabels[roadClassOf(road)]) })
+      : pair ? t("연결된 도로가 없습니다.") : "";
+    element("settlement-dialog-error").hidden = true;
   }
 
   function openSettlementLayout(item) {
@@ -603,14 +627,24 @@
     const prompt = node("option", t("정착지를 선택하세요"));
     prompt.value = "";
     roadTarget.replaceChildren(prompt);
+    const connected = node("optgroup");
+    const other = node("optgroup");
+    connected.label = t("연결된 정착지");
+    other.label = t("다른 정착지");
+    const neighbors = new Set();
+    for (const road of world.infrastructure.roads) {
+      if (road.a === item.id) neighbors.add(road.b);
+      if (road.b === item.id) neighbors.add(road.a);
+    }
     for (const place of world.settlements) {
       if (place.id === item.id) continue;
       const option = node("option", placeName("settlement", place));
       option.value = place.id;
-      roadTarget.append(option);
+      const group = neighbors.has(place.id) ? connected : other;
+      group.append(option);
     }
+    for (const group of [connected, other]) if (group.childElementCount) roadTarget.append(group);
     updateRoadConnection();
-    element("settlement-dialog-error").hidden = true;
     layoutDialog.showModal();
   }
 
@@ -621,6 +655,10 @@
   }
 
   roadTarget.addEventListener("change", updateRoadConnection);
+  roadConnection.addEventListener("change", () => {
+    updateRoadClassControl();
+    element("settlement-dialog-error").hidden = true;
+  });
   element("settlement-dialog-close").addEventListener("click", () => layoutDialog.close());
   element("settlement-layout-form").addEventListener("submit", (event) => {
     event.preventDefault();
@@ -640,8 +678,14 @@
     }
     const pair = roadPair();
     const rule = roadConnection.value;
+    const roadClass = roadClassSelect.value;
     const nextConnections = pair ? connections.filter((road) => !matchesRoad(road, pair)) : connections;
-    if (pair && rule !== "auto") nextConnections.push({ ...pair, enabled: rule === "on" });
+    if (pair && (rule !== "auto" || files.roadClasses.includes(roadClass))) {
+      const edit = { ...pair };
+      if (rule !== "auto") edit.enabled = rule === "on";
+      if (files.roadClasses.includes(roadClass)) edit.roadClass = roadClass;
+      nextConnections.push(edit);
+    }
     if (nextConnections.length > files.infrastructureLimits.connections) {
       layoutError("도로 연결은 최대 {count}개까지 지정할 수 있습니다.", { count: files.infrastructureLimits.connections });
       return;

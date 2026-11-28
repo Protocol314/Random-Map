@@ -15,6 +15,7 @@
     "region-border", "boundary", "road", "water", "line", "area", "settlement-area", "castle", "wall",
   ]);
   const settlementRanks = new Set(["capital", "city", "town", "village"]);
+  const roadClasses = new Set(["major", "regular", "trail"]);
   const isObject = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
   const bounded = (number, low, high) => typeof number === "number" && Number.isFinite(number) && number >= low && number <= high;
 
@@ -122,8 +123,10 @@
   function infrastructureProperties(source, kind, type) {
     const validId = (id) => Number.isSafeInteger(id) && id >= 0;
     if (kind === "road") {
-      const { a, b } = source;
-      return validId(a) && validId(b) && a !== b ? { a, b } : {};
+      const { a, b, roadClass } = source;
+      const info = validId(a) && validId(b) && a !== b ? { a, b } : {};
+      if (type === "line" && roadClasses.has(roadClass)) info.roadClass = roadClass;
+      return info;
     }
     if (!["settlement", "settlement-area", "castle", "wall"].includes(kind)) return {};
     const info = {};

@@ -20,6 +20,7 @@
   const format = "random-map";
   const maxFileBytes = 32 * 1024 * 1024;
   const infrastructureLimits = Object.freeze({ connections: 64, settlements: 96, maxRadiusKm: 50000 });
+  const roadClasses = Object.freeze(["major", "regular", "trail"]);
   const placeTypes = ["settlement", "region", "peak"];
   const presets = Object.freeze({ continent: "대륙", archipelago: "군도", peninsula: "반도", highlands: "고원" });
   const scopes = Object.freeze({ continent: "대륙", country: "나라", province: "주·도", district: "시·군·구" });
@@ -76,11 +77,16 @@
     const validId = (id) => Number.isInteger(id) && id >= 0 && id < maxSettlements;
     if (Array.isArray(value?.connections)) {
       for (const entry of value.connections.slice(0, maxConnections)) {
-        if (!isObject(entry) || !validId(entry.a) || !validId(entry.b) || entry.a === entry.b ||
-            typeof entry.enabled !== "boolean") continue;
+        if (!isObject(entry) || !validId(entry.a) || !validId(entry.b) || entry.a === entry.b) continue;
         const a = Math.min(entry.a, entry.b);
         const b = Math.max(entry.a, entry.b);
-        connections.set(a * maxSettlements + b, { a, b, enabled: entry.enabled });
+        const edit = { a, b };
+        if (typeof entry.enabled === "boolean") edit.enabled = entry.enabled;
+        if (roadClasses.includes(entry.roadClass)) edit.roadClass = entry.roadClass;
+        if (Object.keys(edit).length > 2) {
+          const key = a * maxSettlements + b;
+          connections.set(key, { ...connections.get(key), ...edit });
+        }
       }
     }
     if (Array.isArray(value?.settlements)) {
@@ -586,8 +592,10 @@
       if (!world.infrastructure) return;
       const { roads, areas, castles } = world.infrastructure;
       const settlementsById = new Map(world.settlements.map((settlement) => [settlement.id, settlement]));
-      for (const { a, b, path } of roads) {
-        if (path.length > 1) feature("road", "LineString", path.map(position), { a, b });
+      for (const { a, b, path, roadClass } of roads) {
+        if (path.length > 1) feature("road", "LineString", path.map(position), {
+          a, b, roadClass: roadClasses.includes(roadClass) ? roadClass : undefined,
+        });
       }
       for (const { id, ring, radiusKm } of areas) {
         if (ring.length >= 3) feature("settlement-area", "Polygon", [outerRing(ring)], {
@@ -602,8 +610,8 @@
         if (wall.length > 1) feature("wall", "LineString", wall.map(position), properties);
       }
     }
-    function importedProperties({ name, nameEn, level, a, b, settlementId, radiusKm, placeType }) {
-      return { name, "name:en": nameEn || undefined, elevation: level, a, b, settlementId, radiusKm, placeType };
+    function importedProperties({ name, nameEn, level, a, b, settlementId, radiusKm, placeType, roadClass }) {
+      return { name, "name:en": nameEn || undefined, elevation: level, a, b, settlementId, radiusKm, placeType, roadClass };
     }
     lines("coastline", world.coastlines);
     for (const contour of world.contours) lines("contour", contour.paths, { elevation: contour.level });
@@ -637,7 +645,7 @@
   }
 
   atlas.files = {
-    defaults, displayDefaults, infrastructureLimits, presets, scopes, prefixes, presetForSeed, randomSeed, safeText,
+    defaults, displayDefaults, infrastructureLimits, roadClasses, presets, scopes, prefixes, presetForSeed, randomSeed, safeText,
     defaultNamingStyle, newMapSettings, peakLimit,
     normalizeSettings, normalizeView, normalizeRenames, normalizeRegistration,
     readProject, project, download, canvasImage, heightmap, mesh, voxelObj, vectors, zip,

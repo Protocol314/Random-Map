@@ -9,6 +9,12 @@
   const settlementAreaInk = '#943e23';
   const settlementAreaHalo = '#fff1cf';
   const wallDash = [2.5, 2.1];
+  const roadDrawingOrder = ['trail', 'regular', 'major'];
+  const roadStyles = {
+    trail: { dash: [2.6, 4.7], strokes: [['#fbf1c9', 2.8], ['#3d553f', 1.35]] },
+    regular: { dash: [], strokes: [['#655139', 3.3], ['#f4d78a', 1.75]] },
+    major: { dash: [], strokes: [['#5b391d', 5.0], ['#fff0ba', 3.8], ['#be6b22', 2.15]] },
+  };
   const settlementRadii = { capital: 5.6, city: 3.65, town: 3.0, village: 1.65 };
   const castleClearance = 6.3;
   const pairedCastleScale = 0.76;
@@ -224,6 +230,7 @@
   }
 
   const customMarker = feature => typeof feature.id === 'string' && feature.id.startsWith('label-');
+  const roadClassFor = value => Object.hasOwn(roadStyles, value) ? value : 'regular';
 
   function visibleFeature(feature, view) {
     const layer = infrastructureLayers.get(feature.kind);
@@ -234,7 +241,7 @@
   function infrastructureShapes(infrastructure) {
     if (!infrastructureCache.has(infrastructure)) {
       const polygons = infrastructure.areas.map(area => ({ kind: 'settlement-area', rings: [area.ring] }));
-      const lines = infrastructure.roads.map(road => ({ kind: 'road', path: road.path }));
+      const lines = infrastructure.roads.map(road => ({ kind: 'road', path: road.path, roadClass: road.roadClass }));
       for (const castle of infrastructure.castles) {
         if (castle.wall.length > 1) lines.push({ kind: 'wall', path: castle.wall });
       }
@@ -269,13 +276,19 @@
     ctx.stroke();
   }
 
+  function drawRoadPath(ctx, roadClass, selected = false) {
+    const { dash, strokes } = roadStyles[roadClassFor(roadClass)];
+    if (selected) {
+      if (dash.length) ctx.lineCap = 'butt';
+      strokePath(ctx, '#fff2a7', strokes[0][1] + 2.2, 0.92, dash);
+      if (dash.length) ctx.lineCap = 'round';
+    }
+    for (const [color, width] of strokes) strokePath(ctx, color, width, 1, dash);
+  }
+
   function drawInfrastructurePath(ctx, kind, fillable, selected = false) {
     if (selected) strokePath(ctx, '#fff2a7', 5.6, 0.9);
-    if (kind === 'road') {
-      strokePath(ctx, '#66482c', 3.8, 0.98);
-      strokePath(ctx, '#fff0ba', 2.7);
-      strokePath(ctx, '#c47b29', 1.4);
-    } else if (kind === 'wall') {
+    if (kind === 'wall') {
       strokePath(ctx, '#f3e0c9', 3.8, 0.94);
       strokePath(ctx, castleInk, 2.65);
       ctx.lineCap = 'butt';
@@ -292,24 +305,54 @@
     }
   }
 
+  function drawRoads(ctx, groups, project, selectedId) {
+    const batches = new Map();
+    for (const { items, synthetic, rate, detail } of groups) {
+      for (const feature of items) {
+        if (feature.kind !== 'road') continue;
+        const roadClass = roadClassFor(feature.roadClass);
+        const selected = !synthetic && selectedId != null && feature.id === selectedId;
+        const key = selected ? `selected-${roadClass}` : roadClass;
+        if (!batches.has(key)) batches.set(key, []);
+        batches.get(key).push({ feature, rate, detail });
+      }
+    }
+    // Draw joined casings for each class, with larger routes above smaller crossings.
+    for (const selected of [false, true]) {
+      for (const roadClass of roadDrawingOrder) {
+        const roads = batches.get(selected ? `selected-${roadClass}` : roadClass);
+        if (!roads?.length) continue;
+        ctx.beginPath();
+        for (const { feature, rate, detail } of roads) tracePath(ctx, feature.path, project, rate, feature, detail);
+        drawRoadPath(ctx, roadClass, selected);
+      }
+    }
+  }
+
   function drawShapes(ctx, world, view, palette, project, perspective, polygons) {
     const key = polygons ? 'polygons' : 'lines';
     const generated = view.generated !== false && world.infrastructure ? infrastructureShapes(world.infrastructure)[key] : [];
     const imported = view.geo !== false ? world.geo?.[key] : [];
     if (!generated.length && !imported?.length) return;
     const vectorOnly = world.sourceKind === 'vectors';
+    const selectedId = view.selected?.type === 'geo' ? view.selected.id : null;
+    const groups = [];
     ctx.save();
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
     for (const items of [generated, imported]) {
       if (!items?.length) continue;
-      const synthetic = items === generated;
       const size = countPositions(items, feature => polygons ? geometrySize(feature.rings) : feature.path.length);
       const rate = Math.max(1, Math.ceil(size / (perspective ? 23000 : 65000)));
       const detail = perspective && !vectorOnly ? { remaining: 9000, width: world.width - 1, height: world.height - 1 } : null;
+      groups.push({ items, synthetic: items === generated, rate, detail });
+    }
+    if (!polygons && view.roads !== false) drawRoads(ctx, groups, project, selectedId);
+    for (const { items, synthetic, rate, detail } of groups) {
       for (const feature of items) {
+        if (!polygons && feature.kind === 'road') continue;
         if (synthetic ? view[infrastructureLayers.get(feature.kind)] === false : !visibleFeature(feature, view)) continue;
-        const selected = !synthetic && view.selected?.type === 'geo' && view.selected.id === feature.id;
+        const selected = !synthetic && selectedId != null && selectedId === feature.id;
         const settlementArea = feature.kind === 'settlement-area';
         ctx.beginPath();
         let fillable = polygons && (!perspective || vectorOnly || settlementArea);
@@ -323,7 +366,11 @@
         } else {
           tracePath(ctx, feature.path, project, rate, feature, detail);
         }
-        if (settlementArea || feature.kind === 'road' || feature.kind === 'wall') {
+        if (feature.kind === 'road') {
+          drawRoadPath(ctx, feature.roadClass, selected);
+          continue;
+        }
+        if (settlementArea || feature.kind === 'wall') {
           drawInfrastructurePath(ctx, feature.kind, fillable, selected);
           continue;
         }
@@ -419,7 +466,7 @@
     ctx.restore();
   }
 
-  function drawMapSymbol(ctx, kind, x, y, paletteName) {
+  function drawMapSymbol(ctx, kind, x, y, paletteName, roadClass) {
     const palette = Object.hasOwn(paletteOptions, paletteName) ? paletteOptions[paletteName] : paletteOptions.atlas;
     ctx.save();
     ctx.lineCap = 'round';
@@ -443,7 +490,8 @@
         ctx.lineTo(x + 3, y - 1);
         ctx.lineTo(x + 9, y + 1);
       }
-      drawInfrastructurePath(ctx, kind, kind === 'settlement-area');
+      if (kind === 'road') drawRoadPath(ctx, roadClass);
+      else drawInfrastructurePath(ctx, kind, kind === 'settlement-area');
     }
     ctx.restore();
   }

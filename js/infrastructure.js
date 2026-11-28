@@ -4,6 +4,7 @@
   const atlas = globalThis.RandomMap ??= {};
   const maxRoads = 96;
   const ringPoints = 28;
+  const roadClasses = new Set(["major", "regular", "trail"]);
   const empty = () => ({ roads: [], areas: [], castles: [] });
   const clamp = (value, low, high) => Math.max(low, Math.min(high, value));
   const valid = (value) => typeof value === "number" && Number.isFinite(value);
@@ -181,15 +182,86 @@
     };
   }
 
+  function assignRoadClasses(grid, sites, roads, overrides, componentOf) {
+    if (!roads.length) return roads;
+    const graph = new Map(sites.map((site) => [site.id, []]));
+    const byId = new Map(sites.map((site) => [site.id, site]));
+    const hubs = new Map();
+    const major = new Set();
+    const rank = (site) => ({ capital: 3, city: 2, town: 1, village: 0 })[site.kind] ?? 0;
+
+    roads.forEach(({ a, b, path }, edge) => {
+      let length = 0;
+      for (let i = 1; i < path.length; i++) {
+        length += Math.hypot((path[i].x - path[i - 1].x) * grid.mapWidthKm, (path[i].y - path[i - 1].y) * grid.mapHeightKm);
+      }
+      graph.get(a).push({ to: b, edge, length });
+      graph.get(b).push({ to: a, edge, length });
+      if (rank(byId.get(a)) >= 2 && rank(byId.get(b)) >= 2) major.add(edge);
+    });
+    sites.forEach((site, index) => {
+      if (rank(site) < 2 || !graph.get(site.id).length) return;
+      const component = componentOf(index);
+      if (!hubs.has(component)) hubs.set(component, []);
+      hubs.get(component).push(site);
+    });
+
+    // Promote existing connections to major corridors without changing routing.
+    for (const centers of hubs.values()) {
+      centers.sort((a, b) => rank(b) - rank(a) || b.population - a.population || a.id - b.id);
+      const first = centers[0].id;
+      if (centers.length === 1) {
+        const outlet = graph.get(first).reduce((best, link) => {
+          const prominence = rank(byId.get(link.to)) - rank(byId.get(best.to));
+          return prominence > 0 || (!prominence && link.length < best.length) ? link : best;
+        });
+        major.add(outlet.edge);
+        continue;
+      }
+      const distance = new Map([[first, 0]]);
+      const parents = new Map();
+      const open = new Set([first]);
+      while (open.size) {
+        let current = open.values().next().value;
+        for (const candidate of open) {
+          if (distance.get(candidate) < distance.get(current)) current = candidate;
+        }
+        open.delete(current);
+        for (const { to, edge, length } of graph.get(current)) {
+          const next = distance.get(current) + length;
+          if (next >= (distance.get(to) ?? Infinity)) continue;
+          distance.set(to, next);
+          parents.set(to, { from: current, edge });
+          open.add(to);
+        }
+      }
+      for (const hub of centers.slice(1)) {
+        for (let step = parents.get(hub.id); step; step = parents.get(step.from)) major.add(step.edge);
+      }
+    }
+
+    return roads.map((road, index) => {
+      const { a, b } = road;
+      const aVillage = byId.get(a).kind === "village";
+      const bVillage = byId.get(b).kind === "village";
+      const ruralBranch = (aVillage && (bVillage || graph.get(a).length <= 2)) ||
+        (bVillage && graph.get(b).length <= 2);
+      const automatic = major.has(index) ? "major" : ruralBranch ? "trail" : "regular";
+      return { ...road, roadClass: overrides.get(pairKey(a, b)) ?? automatic };
+    });
+  }
+
   function makeRoads(grid, sites, density, preference, edits) {
     if (sites.length < 2 || (!density && !edits.some((edit) => edit?.enabled === true))) return [];
     const labels = components(grid);
     const pairs = [];
     const overrides = new Map();
+    const classOverrides = new Map();
     for (const edit of edits) {
-      if (Number.isSafeInteger(edit?.a) && Number.isSafeInteger(edit.b) && typeof edit.enabled === "boolean") {
-        overrides.set(pairKey(edit.a, edit.b), edit.enabled);
-      }
+      if (!Number.isSafeInteger(edit?.a) || !Number.isSafeInteger(edit.b)) continue;
+      const key = pairKey(edit.a, edit.b);
+      if (typeof edit.enabled === "boolean") overrides.set(key, edit.enabled);
+      if (roadClasses.has(edit.roadClass)) classOverrides.set(key, edit.roadClass);
     }
     for (let i = 0; i < sites.length; i++) {
       const a = sites[i];
@@ -231,15 +303,16 @@
       return true;
     }
     for (const pair of pairs) if (pair.forced) add(pair);
-    if (!density) return roads;
-    for (const pair of pairs) if (root(pair.i) !== root(pair.j)) add(pair);
-    let extras = Math.round(sites.length * density / 100);
-    for (const pair of pairs) {
-      if (!extras || roads.length >= maxRoads) break;
-      if (degree[pair.i] >= 5 || degree[pair.j] >= 5) continue;
-      if (add(pair)) extras--;
+    if (density) {
+      for (const pair of pairs) if (root(pair.i) !== root(pair.j)) add(pair);
+      let extras = Math.round(sites.length * density / 100);
+      for (const pair of pairs) {
+        if (!extras || roads.length >= maxRoads) break;
+        if (degree[pair.i] >= 5 || degree[pair.j] >= 5) continue;
+        if (add(pair)) extras--;
+      }
     }
-    return roads;
+    return assignRoadClasses(grid, sites, roads, classOverrides, root);
   }
 
   function elevationAt(grid, x, y) {
