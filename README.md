@@ -1,8 +1,11 @@
 # Random Map
 
-TRPG와 소설에 쓸 가상 지도를 브라우저에서 만드는 도구입니다. 시드로 지형과 지명을 생성하고, 실제 지형 자료를 가져와 2D 지도나 3D 메시·복셀로 탐색할 수 있습니다.
+[![Cloudflare에서 Random Map 열기](https://img.shields.io/badge/Cloudflare-Workers-A6470A?style=flat-square&logo=cloudflare&logoColor=white)](https://random-map.jtech-co.workers.dev/)
+[![GitHub Pages에서 Random Map 열기](https://img.shields.io/badge/GitHub-Pages-24292F?style=flat-square&logo=github&logoColor=white)](https://protocol314.github.io/Random-Map/)
+[![오프라인 실행 안내](https://img.shields.io/badge/Offline-Ready-38614B?style=flat-square)](#시작하기)
+[![MIT 라이선스 읽기](https://img.shields.io/badge/License-MIT-265466?style=flat-square)](LICENSE)
 
-[**웹에서 열기**](https://random-map.jtech-co.workers.dev/)
+TRPG와 소설에 쓸 가상 지도를 브라우저에서 만드는 도구입니다. 시드로 지형과 지명을 생성하고, 실제 지형 자료를 가져와 2D 지도나 3D 메시·복셀로 탐색할 수 있습니다.
 
 ![영문 UI에서 영어 지명으로 생성한 Random Map 지도](media/random-map-en.webp)
 
