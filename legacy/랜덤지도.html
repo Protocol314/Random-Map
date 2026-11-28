@@ -1,0 +1,629 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-thSt5BZiahuBmiBYqjQY4TWq+Joh+moqxqzQvDvtOX8='; style-src 'sha256-tj7s1PBtI5MdauLmWFZzkzSdG0tOPt0oC9M196CZ8IY='; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
+<title>가상 행정구역 지도 생성기</title>
+<style>
+:root{box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px);--bg:#f4f5f7;--panel:#fff;--text:#1d2330;--sub:#667085;--line:#dfe3ea;--accent:#2f6fed;--accent-t:#fff}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#14171d;--panel:#1d222b;--text:#e8ebf1;--sub:#98a2b3;--line:#2e3542;--accent:#5b8cff;--accent-t:#0b0f18}}
+:root[data-theme="dark"]{--bg:#14171d;--panel:#1d222b;--text:#e8ebf1;--sub:#98a2b3;--line:#2e3542;--accent:#5b8cff;--accent-t:#0b0f18}
+*{box-sizing:border-box}html{scroll-padding-top:env(safe-area-inset-top,0px)}
+body{margin:0;background:var(--bg);color:var(--text);font:14px/1.5 "Noto Sans KR","Malgun Gothic","Apple SD Gothic Neo",sans-serif}
+.topbar{max-width:1500px;margin:0 auto;padding:15px 14px 0}
+.topbar a{color:var(--accent);font-weight:700;text-underline-offset:4px}
+.app{display:flex;gap:14px;padding:14px;width:100%;max-width:1500px;margin:0 auto;flex-wrap:wrap}
+.side{width:340px;max-width:100%;flex:0 1 340px;display:flex;flex-direction:column;gap:12px}
+.main{flex:1 1 520px;min-width:0;display:flex;flex-direction:column;gap:12px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:12px}
+h1{font-size:18px;margin:0 0 2px}h3{margin:0 0 6px;font-size:16px}
+h2{font-size:14px;margin:0 0 6px}
+.note{color:var(--sub);font-size:12px}
+label{display:block;font-size:12px;color:var(--sub);margin:8px 0 3px}
+select,input[type=text],input[type=number]{width:100%;padding:6px 8px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--text);font:inherit}
+.row{display:flex;align-items:center;gap:8px;margin:4px 0}.row label{flex:1;margin:0}.row input[type=number]{width:70px}
+#rname{min-width:0;flex:1}#rhanja{width:110px}
+.chk{display:flex;gap:6px;align-items:center;margin:8px 0 2px;font-size:13px}
+.chk label{margin:0;color:inherit;font-size:inherit}
+.btns{display:flex;gap:6px;flex-wrap:wrap;margin-top:10px}
+button{padding:8px 12px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--text);font:inherit;cursor:pointer}
+button.p{background:var(--accent);color:var(--accent-t);border-color:var(--accent);font-weight:700}
+.btns :is(.p,#drill,#back){flex:1}
+button:disabled{opacity:.55;cursor:default}
+.wrap{overflow:auto;max-height:min(72vh,680px);width:100%;overscroll-behavior:contain;scrollbar-gutter:stable}
+canvas{width:900px;height:675px;max-width:none;max-height:none;display:block;margin:0;border-radius:12px;border:1px solid var(--line);cursor:pointer;background:#cfe6f5}
+#list{max-height:360px;overflow:auto;display:flex;flex-direction:column;gap:3px}
+.item{display:flex;align-items:center;gap:4px;padding:2px;border-radius:8px;border:1px solid transparent}
+.item.sel{border-color:var(--accent);background:var(--bg)}.item.ind{margin-left:14px}
+.tag{font-size:11px;color:var(--sub);width:34px;flex:0 0 34px}
+.item input{padding:3px 5px;min-width:0}.item .hj{width:80px;flex:0 0 80px}
+.kv{display:flex;gap:8px;border-bottom:1px solid var(--line);padding:3px 0}.kv b{width:90px;flex:0 0 90px;color:var(--sub);font-weight:500}
+#ov{margin:8px 0 0}
+#status:empty{display:none}
+@media(max-width:880px){.side{flex-basis:100%;width:100%}}
+</style>
+
+</head>
+<body>
+<header class="topbar">
+ <a href="../index.html">← 가상 지도 편집실</a>
+</header>
+<div class="app">
+ <div class="side">
+  <div class="card">
+   <h1>가상 행정구역 지도</h1>
+   <label for="type">생성할 행정구역 단위</label><select id="type"></select>
+   <label for="rname">이름 / 한자</label>
+   <div class="row"><input type="text" id="rname" maxlength="48" aria-label="행정구역 이름"><input type="text" id="rhanja" maxlength="48" aria-label="행정구역 한자"></div>
+   <div class="chk" id="nongbox"><input type="checkbox" id="nong" checked><label for="nong">도농복합 (읍·면 포함)</label></div>
+   <label>하위 행정구역 개수</label><div id="counts"></div>
+   <div class="chk"><input type="checkbox" id="hj" checked><label for="hj">지도에 한자 표시</label></div>
+   <div class="btns"><button class="p" id="gen">생성</button><button id="rnd">개수 무작위</button><button id="png">PNG 저장</button></div>
+   <div class="btns"><button id="drill">선택 구역의 하위 지도 생성 ▶</button></div>
+   <div class="btns"><button id="back" disabled>◀ 이전 지도</button></div>
+   <div class="note" id="hint"></div>
+   <p class="note" id="status" role="status"></p>
+  </div>
+  <div class="card"><h2>지명 목록</h2><div id="list"></div></div>
+ </div>
+ <div class="main">
+  <div class="wrap"><canvas id="cv" width="900" height="675" aria-label="행정구역 지도">지명 목록에서 구역을 선택할 수 있습니다.</canvas></div>
+  <div class="card" id="info"></div>
+ </div>
+</div>
+<script>
+const W=900,H=675,$=id=>document.getElementById(id);
+const MAX_NAME_LENGTH=48;
+const boundedName=value=>Array.from(value).slice(0,MAX_NAME_LENGTH).join('');
+const P=s=>{const o=[];for(let i=0;i<s.length;i+=2)o.push([s[i],s[i+1]]);return o};
+const FA=P("청淸금錦은銀대大송松안安영永광廣보寶태泰상祥온溫창昌순順해海용龍봉鳳덕德예禮문文백白한漢가嘉고高낙洛명明모茂서瑞선仙신新아雅연延오梧월月인仁정貞죽竹지智하河학鶴호湖화花흥興설雪운雲");
+const FB=P("주州산山천川양陽성城원原평平포浦진鎭령嶺릉陵곡谷암巖촌村도島강江림林진津정亭주洲");
+const DIR=P("상上하下내內외外신新동東서西남南북北중中");
+const KF="새 샘 감 배 솔 돌 달 별 안 윗 아랫 큰 작은 산 물 느티 버들 밤 갈 양지 음지 도래".split(' '),KS="골 말 실 터 뫼 재 벌 내 마루 울 목".split(' ');
+const REAL=new Set(("수원 성남 의정부 안양 부천 광명 평택 동두천 안산 고양 과천 구리 남양주 오산 시흥 군포 의왕 하남 용인 파주 이천 안성 김포 화성 광주 양주 포천 여주 연천 가평 양평 춘천 원주 강릉 동해 태백 속초 삼척 홍천 횡성 영월 평창 정선 철원 화천 양구 인제 고성 양양 청주 충주 제천 보은 옥천 영동 증평 진천 괴산 음성 단양 천안 공주 보령 아산 서산 논산 계룡 당진 금산 부여 서천 청양 홍성 예산 태안 전주 군산 익산 정읍 남원 김제 완주 진안 무주 장수 임실 순창 고창 부안 목포 여수 순천 나주 광양 담양 곡성 구례 고흥 보성 화순 장흥 강진 해남 영암 무안 함평 영광 장성 완도 진도 신안 포항 경주 김천 안동 구미 영주 영천 상주 문경 경산 군위 의성 청송 영양 영덕 청도 고령 성주 칠곡 예천 봉화 울진 울릉 창원 진주 통영 사천 김해 밀양 거제 양산 의령 함안 창녕 남해 하동 산청 함양 거창 합천 제주 서귀 종로 용산 성동 광진 중랑 성북 강북 도봉 노원 은평 마포 양천 강서 구로 금천 동작 관악 서초 강남 송파 강동 영도 동래 해운 사하 금정 연제 수영 사상 기장 달서 달성 수성 연수 부평 계양 옹진 강화 대덕 유성 울주 세종 상당 흥덕 청원 서원 덕양 일산 처인 기흥 수지 분당 수정 중원 팔달 영통 장안 권선 상록 단원 만안 동안 의창 성산 마산 진해 덕진 완산 경기 강원 충청 충북 충남 전라 전북 전남 경상 경북 경남 서울 부산 대구 인천 대전 울산 한강 낙동 금강 송도 소사 원미 오정 덕적 연평 백령 거문 흑산 비금 강릉 문화").split(' '));
+const SUF={도:['도','道'],광역시:['광역시','廣域市'],시:['시','市'],군:['군','郡'],구:['구','區'],읍:['읍','邑'],면:['면','面'],동:['동','洞'],리:['리','里'],통:['통',''],마을:['','']};
+const URB={동:.05,구:.12,시:.3,읍:.55,군:.8,면:.85,리:.5,통:.5,마을:.5};
+const WT={동:.6,구:1,시:1.1,군:1.2,읍:.9,면:1.15,리:.9,통:.8,마을:.8};
+const HEAD={도:'도지사',광역시:'시장',시:'시장',군:'군수',구:'구청장',읍:'읍장',면:'면장',동:'동장',리:'이장',통:'통장',마을:'이장'};
+const SEATT={도:'시',광역시:'구',시:'동',군:'읍',구:'동',읍:'리',면:'리'};
+const SEATW={도:'도청',광역시:'시청',시:'시청',군:'군청',구:'구청',읍:'읍사무소',면:'면사무소'};
+const AR={도:[7000,20000],광역시:[500,1200],시:[250,1100],군:[350,1100],구:[15,200],시내동지구:[20,90],읍:[40,150],면:[30,120],동:[2,25],리:[3,25],통:[.2,3],마을:[.2,2]};
+const PO={도:[1.2e6,5e6],광역시:[8e5,3.4e6],시:[8e4,1e6],군:[2e4,1.1e5],구:[8e4,5e5],시내동지구:[4e4,2.5e5],읍:[5e3,5e4],면:[1200,9000],동:[4e3,3.5e4],리:[80,1500],통:[100,1500],마을:[30,400]};
+const DW={동:40,구:12,시:8,시내동지구:12,읍:4,군:1.5,면:1,리:1,통:1,마을:1};
+const PAL={동:[28,26],구:[350,30],시:[42,42],군:[95,34],읍:[62,32],면:[105,30],리:[112,26],통:[28,24],마을:[48,28],광역시:[200,10],도:[100,10]};
+const FIELDS={도:['si0','si1','gun'],광역시:['gu','gun'],시:['gu','dong','eup','myeon'],군:['eup','myeon'],구:['dong','eup','myeon'],시내동지구:['dong'],읍:['ri'],면:['ri'],동:['tong'],리:['maeul']};
+const FL={si0:'시 (구 없는 시)',si1:'시 (구 있는 시)',gun:'군',gu:'구 (시: 0이면 구 없는 시)',dong:'동',eup:'읍',myeon:'면',ri:'리',tong:'통',maeul:'마을'};
+const DEF={도:{si0:3,si1:1,gun:4},광역시:{gu:5,gun:1},시:{gu:0,dong:6,eup:2,myeon:6},군:{eup:2,myeon:6},구:{dong:3,eup:1,myeon:1},시내동지구:{dong:3},읍:{ri:8},면:{ri:8},동:{tong:12},리:{maeul:5}};
+const NOTE={시:'도농복합을 켜면 읍·면과 개수 고정 시내동지구 1곳이 생성됩니다. 구를 두는 경우 구는 2개 이상이며 각 구 아래에 읍·면이 생성됩니다.',도:'시·군은 실제 지자체처럼 도시(동)가 중심에, 농어촌(읍·면)이 바깥에 배치됩니다.'};
+const IND=['논·밭농사와 과수 재배','수산업과 어항 기반 관광','기계·부품 제조업','물류와 서비스업','축산과 특산물 가공','산림과 관광·휴양'];
+const SUR="김이박최정강조윤장임한오서신권황안송류홍전고문양손배백허유남심노하곽성차주우구민나진지엄채원천방공".split('');
+const OLD_MALE=['영수','정수','성호','병철','명수','광수','종수','동수','진수','창수','상수','철수','영호','정호','성수','인수','재호','병수','용수','태수','경수','승수','영철','정철','경철','종철','성철','명호','진호','광호','상호','동호','원호','재훈','성훈','경훈','용훈','종훈','기석','성재','명재','영재','정재','대수','기수','만수'];
+const OLD_FEMALE=['미경','은숙','정숙','영숙','순자','명자','경자','미자','영희','경희','정희','미영','선영','혜숙','경숙','명숙','종숙','정애','영자','연숙'];
+function headName(){return pick(SUR)+pick(R()<.9?OLD_MALE:OLD_FEMALE)}
+const W2=W*H;
+let R=Math.random,S=1,root,leaves=[],L1,L2,WX,WY,sel=null,used=new Set();
+const pick=a=>a[Math.floor(R()*a.length)],ri=(a,b)=>a+Math.floor(R()*(b-a+1)),rr=(a,b)=>a+R()*(b-a),lr=(a,b)=>Math.exp(rr(Math.log(a),Math.log(b)));
+function mkRng(s){return()=>{s|=0;s=s+0x6D2B79F5|0;let t=Math.imul(s^s>>>15,1|s);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296}}
+function hash(x,y,s){let h=Math.imul(x,374761393)+Math.imul(y,668265263)+Math.imul(s,1274126177);h=Math.imul(h^h>>>13,1274126177);return((h^h>>>16)>>>0)/4294967296}
+function vn(x,y,s){const xi=Math.floor(x),yi=Math.floor(y),xf=x-xi,yf=y-yi,u=xf*xf*(3-2*xf),v=yf*yf*(3-2*yf),a=hash(xi,yi,s),b=hash(xi+1,yi,s),c=hash(xi,yi+1,s),d=hash(xi+1,yi+1,s);return a+(b-a)*u+(c-a)*v+(a-b-c+d)*u*v}
+const fbm=(x,y,s)=>vn(x,y,s)*.5+vn(x*2,y*2,s+7)*.27+vn(x*4,y*4,s+13)*.15+vn(x*8,y*8,s+19)*.08;
+function hsl(h,s,l){s/=100;l/=100;const k=n=>(n+h/30)%12,a=s*Math.min(l,1-l),f=n=>l-a*Math.max(-1,Math.min(k(n)-3,Math.min(9-k(n),1)));return[f(0)*255|0,f(8)*255|0,f(4)*255|0]}
+
+function nm(type){
+ if(type==='시내동지구')return{n:'시내동지구',h:'市內洞地區'};
+ for(let t=0;t<100;t++){
+  let k,h;
+  if(type==='마을'){k=pick(KF)+pick(KS);h=''}
+  else{
+   const a=pick(FA),b=pick(FB),r=R();k=a[0]+b[0];h=a[1]+b[1];
+   if(type==='동'&&r<.12&&!used.has('중앙동')){k='중앙';h='中央'}
+   else if((type==='읍'||type==='면'||type==='리')&&r<.3){const d=pick(DIR);k=d[0]+b[0];h=d[1]+b[1]}
+  }
+  const n=k+SUF[type][0];
+  if(used.has(n)||(type!=='마을'&&REAL.has(k)))continue;
+  used.add(n);return{n,h:h?h+SUF[type][1]:''};
+ }
+ return{n:'무명'+ri(1,99)+SUF[type][0],h:''};
+}
+function sizedName(type,len){
+ for(let tries=0;tries<100;tries++){
+  let k,h;
+  if(len===1){if(type==='면'){const d=pick([['동','東'],['서','西'],['남','南'],['북','北']]);k=d[0];h=d[1]}else{const d=pick([...FA,...FB]);k=d[0];h=d[1]}}
+  else{const a=pick(FA),b=pick(FB);k=a[0]+b[0];h=a[1]+b[1];if(len===3){const c=pick(FA);k+=c[0];h+=c[1]}}
+  const n=k+SUF[type][0];if(!used.has(n)&&!REAL.has(k)){used.add(n);return{name:n,hanja:h+SUF[type][1]}}
+ }
+ const x=nm(type);return{name:x.n,hanja:x.h};
+}
+function add(n,t,k,o){
+ const specs=Array(k).fill(null),oneProb=t==='면'?.10:t==='리'?.50:0,threeProb=t==='면'?.15:t==='리'?.30:0;
+ const choose=()=>{const ids=specs.map((v,i)=>v?-1:i).filter(i=>i>=0);return ids.length?pick(ids):-1};
+ const put=(i,name,hanja)=>{if(i>=0&&!used.has(name)){used.add(name);specs[i]={name,hanja}}};
+ if(k===1){const r=R();if(r<oneProb)specs[0]=sizedName(t,1);else if(r<oneProb+threeProb)specs[0]=sizedName(t,3)}
+ else if(k>1){if(R()<oneProb){const i=choose();if(i>=0)specs[i]=sizedName(t,1)}if(R()<threeProb){const i=choose();if(i>=0)specs[i]=sizedName(t,3)}}
+ if(t==='동'&&k>0){
+  if(k>=2&&R()<.18){const i=choose(),free=specs.map((v,x)=>!v&&x!==i?x:-1).filter(x=>x>=0),j=free.length?pick(free):-1;if(i>=0&&j>=0){const a=pick(FA),b=pick(FB),base=a[0]+b[0],han=a[1]+b[1];put(i,base+'1동',han+'一洞');put(j,base+'2동',han+'二洞')}}
+  for(const [chance,name,hanja] of [[.09,'읍내동','邑內洞'],[.09,'성내동','城內洞']])if(R()<chance){const i=choose();put(i,name,hanja)}
+ }
+ for(let i=0;i<k;i++)n.kids.push(node(t,n,Object.assign({},o||{},specs[i]||{})));
+}
+function node(type,par,o){
+ const x=type==='통'?{n:(par.kids.filter(z=>z.type==='통').length+1)+'통',h:''}:o&&o.name?{n:o.name,h:o.hanja||''}:nm(type);
+ return Object.assign({type,name:x.n,hanja:x.h,par,kids:[],gu:0,nong:par?par.nong:0,urb:(URB[type]||.5)+R()*.2,year:ri(1896,2018),ind:pick(IND),head:headName()},o||{});
+}
+
+function getCfg(){
+ const c={nong:$('nong').checked,guEupMyeon:[]},t=drillType||$('type').value;
+ document.querySelectorAll('#counts input[data-k]').forEach(i=>c[i.dataset.k]=Math.max(0,Math.min(20,parseInt(i.value,10)||0)));
+ if(t==='시'&&c.gu===1){c.gu=2;const g=document.querySelector('#counts input[data-k=gu]');if(g)g.value=2;renderGuSettings()}
+ document.querySelectorAll('#counts input[data-gu-index]').forEach(i=>{const x=+i.dataset.guIndex;c.guEupMyeon[x]||(c.guEupMyeon[x]={});c.guEupMyeon[x][i.dataset.gk]=Math.max(0,Math.min(20,parseInt(i.value,10)||0))});
+ return c;
+}
+function dflt(t,nong,gu){if(t==='시')return gu?{gu:gu}:{dong:nong?3:ri(6,8),eup:nong?ri(1,2):0,myeon:nong?ri(4,7):0};if(t==='군')return{eup:ri(1,2),myeon:ri(4,7)};return{dong:3,eup:nong?ri(0,2):0,myeon:nong?ri(0,2):0}}
+
+function populationRange(type,nong,gu){if(type==='시'&&gu>0)return[500001,1200000];if(type==='시'&&!nong)return[90000,450000];return PO[type]||[40000,250000]}
+function ensureDongCount(parent,wanted){const have=parent.kids.filter(k=>k.type==='동').length;if(have<wanted)add(parent,'동',wanted-have);const input=document.querySelector('#counts input[data-k=dong]');if(input&&have<wanted)input.value=Math.max(+input.value||0,wanted)}
+function fill(n,c){
+ const t=n.type;
+ if(t==='도'){add(n,'시',c.si0||0,{gu:0});add(n,'시',c.si1||0,{gu:1,urb:.2});add(n,'군',c.gun||0)}
+ else if(t==='광역시'){add(n,'구',c.gu||0);add(n,'군',c.gun||0)}
+ else if(t==='시'){if(c.gu>0)add(n,'구',c.gu);else{if(!c.noDong)add(n,'동',c.dong);add(n,'읍',c.eup);add(n,'면',c.myeon)}if(c.nong&&c.gu===0)n.kids.push({type:'시내동지구',name:'시내동지구',hanja:'市內洞地區',par:n,kids:[],gu:0,nong:1,urb:0,year:ri(1896,2018),ind:pick(IND),head:headName()})}
+ else if(t==='군'){add(n,'읍',c.eup);add(n,'면',c.myeon)}
+ else if(t==='시내동지구')add(n,'동',c.dong);
+ else if(t==='구'){if(!c.noDong)add(n,'동',c.dong);add(n,'읍',c.eup);add(n,'면',c.myeon);if(c.nong&&n.par&&n.par.type==='시')n.kids.push({type:'시내동지구',name:'시내동지구',hanja:'市內洞地區',par:n,kids:[],gu:0,nong:1,urb:0,year:ri(1896,2018),ind:pick(IND),head:headName()})}
+ else if(t==='읍'||t==='면')add(n,'리',c.ri);
+ else if(t==='동')add(n,'통',c.tong);
+ else if(t==='리')add(n,'마을',c.maeul);
+}
+function seatOf(n){
+ if(n.kids.length){n.seatNode=n.kids.slice().sort((a,b)=>a.urb-b.urb)[0]}
+ else if(SEATT[n.type])n.seatName=nm(SEATT[n.type]).n;
+}
+
+let G,Bd,Dm,nbrs=[],mapUnits=[],rootCount=0,drillType=null,viewHistory=[],drillCache=new WeakMap(),pendingDrillNode=null;
+function vl(x,y,s){const xi=Math.floor(x),yi=Math.floor(y),xf=x-xi,yf=y-yi,a=hash(xi,yi,s),b=hash(xi+1,yi,s),c=hash(xi,yi+1,s),d=hash(xi+1,yi+1,s);return a+(b-a)*xf+(c-a)*yf+(a-b-c+d)*xf*yf}
+function cleanup(a,grp){
+ const lab=new Uint8Array(W2),st=new Int32Array(W2),ord=new Int32Array(W2),comps=[];let n=0;
+ for(let s=0;s<W2;s++){
+  if(a[s]<0||lab[s])continue;
+  const v=a[s],start=n;let sp=0;st[sp++]=s;lab[s]=1;
+  while(sp){const p=st[--sp];ord[n++]=p;const x=p%W;
+   if(x>0&&!lab[p-1]&&a[p-1]===v){lab[p-1]=1;st[sp++]=p-1}
+   if(x<W-1&&!lab[p+1]&&a[p+1]===v){lab[p+1]=1;st[sp++]=p+1}
+   if(p>=W&&!lab[p-W]&&a[p-W]===v){lab[p-W]=1;st[sp++]=p-W}
+   if(p<W2-W&&!lab[p+W]&&a[p+W]===v){lab[p+W]=1;st[sp++]=p+W}
+  }
+  comps.push({v,s:start,e:n});
+ }
+ const big={};comps.forEach((c,i)=>{if(!(c.v in big)||c.e-c.s>comps[big[c.v]].e-comps[big[c.v]].s)big[c.v]=i});
+ comps.forEach((c,i)=>{
+  if(big[c.v]===i)return;
+  const cnt={};
+  for(let k=c.s;k<c.e;k++){const p=ord[k],x=p%W;for(const q of[x>0?p-1:-1,x<W-1?p+1:-1,p>=W?p-W:-1,p<W2-W?p+W:-1]){if(q<0)continue;const v=a[q];if(v>=0&&v!==c.v&&(!grp||grp[q]===grp[p]))cnt[v]=(cnt[v]||0)+1}}
+  let b=-2,bc=0;for(const v in cnt)if(cnt[v]>bc){bc=cnt[v];b=+v}
+  if(b===-2){if(!grp)b=-1;else return}
+  for(let k=c.s;k<c.e;k++)a[ord[k]]=b;
+ });
+}
+function regularize(a,grp,rounds=2){
+ let maxId=0;for(let i=0;i<a.length;i++)if(a[i]>maxId)maxId=a[i];
+ const counts=new Uint8Array(maxId+1),touched=new Int16Array(8),next=new Int16Array(a.length);
+ for(let pass=0;pass<rounds;pass++){
+  next.set(a);
+  for(let y=1;y<H-1;y++)for(let x=1;x<W-1;x++){
+   const p=y*W+x,own=a[p];if(own<0)continue;let usedN=0;
+   for(let dy=-1;dy<=1;dy++)for(let dx=-1;dx<=1;dx++)if(dx||dy){const q=(y+dy)*W+x+dx,v=a[q];if(v<0||(grp&&grp[q]!==grp[p]))continue;if(counts[v]===0)touched[usedN++]=v;counts[v]++}
+   let ownCount=counts[own]||0,best=own,bestCount=ownCount;
+   for(let i=0;i<usedN;i++){const v=touched[i],c=counts[v];if(c>bestCount){best=v;bestCount=c}counts[v]=0}
+   if(best!==own&&ownCount<=3&&bestCount>=5)next[p]=best;
+  }
+  a.set(next);
+ }
+}function assignPx(px,Sd,wt,st,out,base,angles){
+ const n=Sd.length,ang=angles||Sd.map(()=>R()*Math.PI),co=ang.map(Math.cos),si=ang.map(Math.sin);
+ for(let i=0;i<px.length;i++){
+  const p=px[i],x=WX[p],y=WY[p];let b=0,bv=1e18;
+  for(let j=0;j<n;j++){const dx=x-Sd[j][0],dy=y-Sd[j][1],u=(dx*co[j]+dy*si[j])/st[j],v=-dx*si[j]+dy*co[j],d=(Math.sqrt(u*u+v*v)*.55+(Math.abs(u)+Math.abs(v))*.3)/wt[j];if(d<bv){bv=d;b=j}}
+  out[p]=base+b;
+ }
+}
+function centerSite(px){
+ const step=Math.max(1,Math.floor(px.length/900)),C=[];for(let i=0;i<px.length;i+=step){const p=px[i];C.push([p%W,(p/W)|0])}if(!C.length)return null;
+ let x=0,y=0;for(const p of C){x+=p[0];y+=p[1]}x/=C.length;y/=C.length;return C.reduce((best,p)=>Math.hypot(p[0]-x,p[1]-y)<Math.hypot(best[0]-x,best[1]-y)?p:best,C[0]);
+}
+function spreadSites(px,count,anchor=null,anchorIndex=0){
+ const step=Math.max(1,Math.floor(px.length/900)),C=[];for(let i=0;i<px.length;i+=step){const p=px[i];C.push([p%W,(p/W)|0])}
+ if(!C.length||!count)return[];const sites=Array(count).fill(null);if(anchor)sites[Math.max(0,Math.min(count-1,anchorIndex))]=anchor;else sites[0]=C[ri(0,C.length-1)];
+ while(sites.some(p=>!p)){const have=sites.filter(Boolean),ranked=C.map(c=>{let d=Infinity;for(const q of have)d=Math.min(d,Math.hypot(c[0]-q[0],c[1]-q[1]));return{c,d}}).sort((a,b)=>b.d-a.d),pool=ranked.slice(0,Math.max(1,Math.ceil(ranked.length*.07)));let idx=sites.findIndex(p=>!p);sites[idx]=pick(pool).c}
+ return sites;
+}function spreadCitySites(px,items){
+ const count=items.length,step=Math.max(1,Math.floor(px.length/900)),C=[];for(let i=0;i<px.length;i+=step){const p=px[i];C.push([p%W,(p/W)|0])}if(!C.length)return[];
+ const sites=Array(count).fill(null),urban=[],rural=[];items.forEach((u,i)=>{if(['동','구','시내동지구'].includes(u.type))urban.push(i);else if(['읍','면'].includes(u.type))rural.push(i)});
+ if(!urban.length)return spreadSites(px,count);
+ const urbanOnly=root&&root.type==='시'&&!root.nong&&urban.length===count;if(urbanOnly)return spreadSites(px,count);
+ const scale=Math.sqrt(px.length/Math.max(1,count));
+ // 동 군집의 중심은 전체 영역에서 무작위로 뽑아 중앙이나 가장자리 어디든 올 수 있게 한다.
+ const core=items.find(u=>u.type==='시내동지구'&&u.cityZoneSite),anchor=core?core.cityZoneSite:(R()<.35?centerSite(px):C[ri(0,C.length-1)]),clusterRadius=scale*Math.max(.32,Math.sqrt(urban.length)*.28);
+ let clusterPx=px.filter(p=>Math.hypot(p%W-anchor[0],((p/W)|0)-anchor[1])<=clusterRadius);
+ if(clusterPx.length<urban.length*8){const expanded=clusterRadius*1.65;clusterPx=px.filter(p=>Math.hypot(p%W-anchor[0],((p/W)|0)-anchor[1])<=expanded)}
+ if(clusterPx.length<urban.length*3)clusterPx=px;
+ const urbanSites=urban.length===1&&core?[core.cityZoneSite]:spreadSites(clusterPx,urban.length);let ux=0,uy=0;for(const p of urbanSites){ux+=p[0];uy+=p[1]}ux/=urbanSites.length;uy/=urbanSites.length;
+ urban.forEach((id,i)=>{sites[id]=urbanSites[i]});
+ if(rural.length){
+  // 군과 같은 farthest-point 배치로 읍·면을 넓게 나누고, 시내동지구 가까이는 후보에서 뺀다.
+  let ruralPx=px.filter(p=>Math.hypot(p%W-ux,((p/W)|0)-uy)>clusterRadius*.62);
+  if(ruralPx.length<Math.max(rural.length*20,px.length*.55))ruralPx=px;
+  const ruralSites=spreadSites(ruralPx,rural.length);rural.forEach((id,i)=>{sites[id]=ruralSites[i]});
+ }
+ return sites;
+}function cellTarget(k,items,type){
+ if(k.type==='시내동지구')return items.some(u=>u.type==='구')?1.5:2.2;
+ if(k.type==='동')return .5;
+ return 1;
+}
+function assignPowerPx(px,Sd,bias,out,base){
+ for(let i=0;i<px.length;i++){const p=px[i],x=WX[p],y=WY[p];let best=0,score=Infinity;for(let j=0;j<Sd.length;j++){const dx=x-Sd[j][0],dy=y-Sd[j][1],d=dx*dx+dy*dy-(bias[j]||0);if(d<score){score=d;best=j}}out[p]=base+best}
+}
+function powerBalancedAssign(px,Sd,out,base,mainN,targets,rounds=5){
+ const bias=new Float64Array(Sd.length),counts=new Float64Array(Sd.length),targetTotal=targets.reduce((a,b)=>a+b,0);
+ for(let pass=0;pass<rounds;pass++){
+  assignPowerPx(px,Sd,bias,out,base);counts.fill(0);let total=0;for(const p of px){const i=out[p]-base;if(i>=0&&i<mainN){counts[i]++;total++}}
+  if(!total)break;const unitArea=total/targetTotal,scale2=unitArea;
+  for(let i=0;i<mainN;i++){const wanted=unitArea*targets[i],delta=(wanted-counts[i])/Math.max(1,wanted)*scale2*.42,cap=scale2*.28;bias[i]+=Math.max(-cap,Math.min(cap,delta))}
+ }
+ assignPowerPx(px,Sd,bias,out,base);
+}function balancedAssign(px,Sd,weights,scales,out,base,mainN,targets,rounds=4){
+ const ang=Sd.map(()=>R()*Math.PI),w=weights.slice(),targetTotal=targets.reduce((a,b)=>a+b,0),counts=new Float64Array(Sd.length);
+ for(let pass=0;pass<rounds;pass++){
+  assignPx(px,Sd,w,scales,out,base,ang);counts.fill(0);let total=0;
+  for(const p of px){const i=out[p]-base;if(i>=0&&i<mainN){counts[i]++;total++}}
+  if(!total)break;
+  for(let i=0;i<mainN;i++)if(counts[i]>0){const wanted=total*targets[i]/targetTotal,adjust=Math.max(.9,Math.min(1.1,Math.pow(wanted/counts[i],.28)));w[i]*=adjust}
+ }
+ assignPx(px,Sd,w,scales,out,base,ang);
+}
+function part(px,items,out,base){
+ const n=items.length;if(!n||!px.length)return;
+ if(n===1){for(let i=0;i<px.length;i++)out[px[i]]=base;return}
+ const Sd=(root.type==="시"&&items.some(k=>k.type==="동"||k.type==="시내동지구"))?spreadCitySites(px,items):spreadSites(px,n),targets=items.map(k=>cellTarget(k,items,root.type));
+ powerBalancedAssign(px,Sd,out,base,n,targets,12);
+}
+function placeAdjacentCityZones(buckets){
+ const ids=buckets.map((b,i)=>mapUnits[i]?.type==='구'&&mapUnits[i].kids.some(k=>k.type==='시내동지구')?i:-1).filter(i=>i>=0);if(ids.length<2)return;
+ const valid=new Set(ids),edges=new Map();
+ const addEdge=(a,b,x,y)=>{if(!valid.has(a)||!valid.has(b)||a===b)return;const lo=Math.min(a,b),hi=Math.max(a,b),key=lo+':'+hi,e=edges.get(key)||{a:lo,b:hi,x:0,y:0,n:0};e.x+=x;e.y+=y;e.n++;edges.set(key,e)};
+ for(let y=0;y<H;y++)for(let x=0;x<W;x++){const p=y*W+x,a=L1[p];if(a<0||!valid.has(a))continue;if(x+1<W)addEdge(a,L1[p+1],x+.5,y);if(y+1<H)addEdge(a,L1[p+W],x,y+.5)}
+ const links=[...edges.values()].sort((a,b)=>b.n-a.n),seen=new Set([ids[0]]),pending=new Set(ids.slice(1));
+ while(pending.size){const e=links.find(q=>(seen.has(q.a)&&pending.has(q.b))||(seen.has(q.b)&&pending.has(q.a)));if(!e){const id=pending.values().next().value;seen.add(id);pending.delete(id);continue}const mid=[e.x/e.n,e.y/e.n];for(const id of[e.a,e.b]){const zone=mapUnits[id].kids.find(k=>k.type==='시내동지구');if(zone&&!zone.cityZoneSite){let best=null,bd=Infinity;for(const p of buckets[id]){const d=(p%W-mid[0])**2+(((p/W)|0)-mid[1])**2;if(d<bd){bd=d;best=p}}if(best!=null)zone.cityZoneSite=[best%W,(best/W)|0]}}const next=seen.has(e.a)?e.b:e.a;seen.add(next);pending.delete(next)}
+}
+const stemOf=n=>n.name.replace(/(광역시|도|시|군|구|읍|면|동|리)$/,'');
+function generate(keep,boundary=null,inheritedSeat=null){
+ const type=drillType||$('type').value,cfg=getCfg();cfg.noDong=type==='시'&&cfg.nong;
+ if(type==='군'&&cfg.eup<1){cfg.eup=1;const e=document.querySelector('#counts input[data-k=eup]');if(e)e.value=1}
+ used.clear();S=Math.floor(Math.random()*1e6);R=mkRng(S);
+ const customName=boundedName($('rname').value).trim();
+ const nm0=keep&&customName?{n:customName,h:boundedName($('rhanja').value).trim()}:nm(type);
+ $('rname').value=nm0.n;$('rhanja').value=nm0.h;used.add(nm0.n);
+ const popSeed=inheritedSeat?.pop??lr(...populationRange(type,cfg.nong,cfg.gu||0));
+ root={type,name:nm0.n,hanja:nm0.h,par:null,kids:[],gu:type==='시'?cfg.gu:0,nong:cfg.nong?1:0,popSeed,year:inheritedSeat?.year??ri(1896,2018),ind:inheritedSeat?.ind||pick(IND),head:inheritedSeat?.head||headName()};
+ fill(root,cfg);
+ root.kids.forEach(k=>{
+  if(k.type==='구'){const gi=root.kids.filter(x=>x.type==='구').indexOf(k),sub=type==='시'?(cfg.nong&&cfg.guEupMyeon[gi]?Object.assign({},cfg,cfg.guEupMyeon[gi]):cfg):type==='광역시'?{dong:3}:dflt('구',root.nong);fill(k,sub);k.exp=1}
+  else if(k.type==='시'&&k.gu&&root.type!=='시'){add(k,'구',ri(2,4));k.exp=1}
+ });
+ if(type==='시내동지구')ensureDongCount(root,2);
+ else if(type==='구')ensureDongCount(root,2);
+ else if(type==='시'&&!cfg.nong){const guKids=root.kids.filter(k=>k.type==='구');if(guKids.length)guKids.forEach(k=>ensureDongCount(k,2));else ensureDongCount(root,2)}
+ root.kids.forEach(k=>{seatOf(k);k.kids.forEach(seatOf)});seatOf(root);
+ root.kids.forEach(k=>{if(k.type==='군')k.seatName=stemOf(k)+'읍'});
+ if(root.type==='군'){const e=root.kids.filter(k=>k.type==='읍').sort((a,b)=>a.urb-b.urb)[0];if(e){e.name=stemOf(root)+'읍';e.hanja=root.hanja?root.hanja.replace(/郡$/,'')+'邑':'';root.seatNode=e}}
+ if(inheritedSeat&&inheritedSeat.name){const pool=root.kids.filter(k=>k.type===inheritedSeat.type),target=pool.find(k=>k.name===inheritedSeat.name)||pool[0]||root.kids[0];if(target){target.name=inheritedSeat.name;target.hanja=inheritedSeat.hanja||'';root.seatNode=target;used.add(target.name)}else{root.seatName=inheritedSeat.name}}
+ mapUnits=root.kids.length?root.kids:[root];rootCount=mapUnits.length;
+ WX=new Float32Array(W2);WY=new Float32Array(W2);
+ for(let p=0;p<W2;p++){const x=p%W,y=(p/W)|0;
+  WX[p]=x+(vl(x/90,y/90,S+3)-.5)*70+(vl(x/30,y/30,S+4)-.5)*26+(vl(x/9,y/9,S+5)-.5)*7;
+  WY[p]=y+(vl(x/90+5,y/90+5,S+6)-.5)*70+(vl(x/30+3,y/30+3,S+7)-.5)*26+(vl(x/9+2,y/9+2,S+8)-.5)*7}
+ let NN=0,rootPx;
+ if(boundary&&boundary.length>=rootCount*8){
+  rootPx=Array.from(boundary);const corePx=rootPx,seatIndex=type==='군'&&root.seatNode&&R()<.35?mapUnits.indexOf(root.seatNode):-1;
+  const localSites=(type==="시"&&mapUnits.some(k=>k.type==="동"||k.type==="시내동지구"))?spreadCitySites(corePx,mapUnits):seatIndex>=0?spreadSites(corePx,rootCount,centerSite(corePx),seatIndex):spreadSites(corePx,rootCount);
+  G=new Int16Array(W2).fill(-1);const targets=mapUnits.map(k=>cellTarget(k,mapUnits,type));powerBalancedAssign(rootPx,localSites,G,0,rootCount,targets,12);regularize(G,null,2);cleanup(G,null);cleanup(G,null);
+ }else{
+  let tries=0;
+  do{
+   const hasSea=R()<.6,ta=R()*6.283,tc=Math.cos(ta),ts=Math.sin(ta),thr=hasSea?rr(.15,.32):9,wpx=[];
+   for(let p=0;p<W2;p++){const x=p%W,y=(p/W)|0;const sea=((x-W/2)*tc+(y-H/2)*ts)/(W/2)>thr+(fbm(x/W*5,y/H*5,S+9)-.5)*.5+(vl(x/22,y/22,S+10)-.5)*.12;if(!sea)wpx.push(p)}
+   const phase=R()*6.283,phase2=R()*6.283,rx=W*rr(.23,.27),ry=H*rr(.21,.25);
+   let corePx=wpx.filter(p=>{const x=(WX[p]-W/2)/rx,y=(WY[p]-H/2)/ry,a=Math.atan2(y,x),edge=.94+.11*Math.sin(3*a+phase)+.08*Math.cos(5*a+phase2)+.08*(fbm((p%W)/W*7,((p/W)|0)/H*7,S+31)-.5);return x*x+y*y<edge*edge});
+   if(corePx.length<rootCount*16)corePx=wpx.filter(p=>Math.hypot(WX[p]-W/2,WY[p]-H/2)<Math.min(W,H)*.32);
+   if(corePx.length<rootCount*4)corePx=wpx;
+   const seatIndex=type==='군'&&root.seatNode&&R()<.35?mapUnits.indexOf(root.seatNode):-1;
+   const localSites=(type==="시"&&mapUnits.some(k=>k.type==="동"||k.type==="시내동지구"))?spreadCitySites(corePx,mapUnits):seatIndex>=0?spreadSites(corePx,rootCount,centerSite(corePx),seatIndex):spreadSites(corePx,rootCount);
+   const neighborCount=ri(8,11),a0=R()*6.28,Sd=localSites.slice();NN=neighborCount;
+   for(let i=0;i<neighborCount;i++){const a=a0+(i+rr(-.13,.13))/neighborCount*6.283;Sd.push([W/2+Math.cos(a)*W*.47*rr(.92,1.08),H/2+Math.sin(a)*H*.47*rr(.92,1.08)])}
+   G=new Int16Array(W2).fill(-1);const land=Int32Array.from(wpx),targets=mapUnits.map(k=>cellTarget(k,mapUnits,type));powerBalancedAssign(land,Sd,G,0,rootCount,targets,12);regularize(G,null,2);cleanup(G,null);cleanup(G,null);
+   rootPx=[];for(let p=0;p<W2;p++)if(G[p]>=0&&G[p]<rootCount)rootPx.push(p);tries++;
+  }while(rootPx.length<W2*.12&&tries<8);
+ }
+ const nt={도:'도',광역시:'광역시',시:'시',군:'군',구:'구',읍:'읍',면:'면',동:'동',리:'리'};
+ nbrs=[];for(let i=0;i<NN;i++){const t=(type==='시'||type==='군')?pick(['시','군']):nt[type]||'동';const x=nm(t);nbrs.push({name:x.n,hanja:x.h,md:-1})}
+ L1=new Int16Array(W2).fill(-1);L2=new Int16Array(W2).fill(-1);for(const p of rootPx)L1[p]=G[p];regularize(L1,null,3);
+ cleanup(L1,null);cleanup(L1,null);
+ const buckets=Array.from({length:rootCount},()=>[]);for(const p of rootPx)if(L1[p]>=0&&L1[p]<rootCount)buckets[L1[p]].push(p);
+ if(type==='시'&&cfg.nong&&cfg.gu>1)placeAdjacentCityZones(buckets);
+ leaves=[];
+ mapUnits.forEach((k,i)=>{const base=leaves.length;if(k.exp&&k.kids.length){k.kids.forEach(g=>leaves.push({n:g,p:k}));part(Int32Array.from(buckets[i]),k.kids,L2,base)}else{leaves.push({n:k,p:null});for(const p of buckets[i])L2[p]=base}});
+ regularize(L2,L1,3);cleanup(L2,L1);cleanup(L2,L1);
+ analyze(inheritedSeat);sel=null;draw();buildList();info();if(pendingDrillNode){drillCache.set(pendingDrillNode,captureMap());pendingDrillNode=null}updateBackButton();
+}function snap(n,arr,id,cx,cy){
+ n.cx=Math.round(cx);n.cy=Math.round(cy);
+ if(arr[n.cy*W+n.cx]===id)return;
+ for(let r=1;r<90;r+=2)for(let a=0;a<18;a++){const x=Math.round(cx+Math.cos(a*.35)*r),y=Math.round(cy+Math.sin(a*.35)*r);if(x>=0&&y>=0&&x<W&&y<H&&arr[y*W+x]===id){n.cx=x;n.cy=y;return}}
+}
+function analyze(inherited=null){
+ const all=[];root.kids.forEach(k=>{all.push(k);if(k.exp)k.kids.forEach(g=>all.push(g))});
+ all.forEach(n=>{n.px=0;n.sx=0;n.sy=0;n.co=0});root.px=0;root.co=0;
+ for(let y=1;y<H-1;y++)for(let x=1;x<W-1;x++){
+  const p=y*W+x,a=L1[p];if(a<0||L2[p]<0)continue;
+  const lf=leaves[L2[p]].n,k=mapUnits[a],co=(G[p-1]<0||G[p+1]<0||G[p-W]<0||G[p+W]<0)?1:0;
+  root.px++;root.co+=co;
+  if(lf!==root){lf.px++;lf.sx+=x;lf.sy+=y;lf.co+=co}
+  if(lf!==k){k.px++;k.sx+=x;k.sy+=y;k.co+=co}
+ }
+ root.kids.forEach((k,i)=>{if(k.exp&&k.px)snap(k,L1,i,k.sx/k.px,k.sy/k.px)});
+ const urbanCity=root.type==='시'&&!root.nong,cityArea=urbanCity?(root.gu>0?[80,700]:[30,180]):AR[root.type],cityPop=root.type==='시'&&root.gu>0?[500001,1800000]:urbanCity?[90000,450000]:PO[root.type];
+ root.area=inherited?.area??lr(cityArea[0],cityArea[1]);let pp=inherited?.pop??root.popSeed??lr(cityPop[0],cityPop[1]);
+ stat(root,root.area,pp);if(inherited?.hh!=null)root.hh=inherited.hh;dist(root,!!inherited);root.kids.forEach(k=>{if(k.exp)dist(k)});
+ prep();
+}
+function stat(n,a,p){n.area=a;n.pop=Math.round(p);n.hh=Math.round(p/rr(1.9,2.5))}
+function splitPop(total,weights){
+ const sum=weights.reduce((a,b)=>a+b,0);if(!weights.length)return[];if(sum<=0)weights=weights.map(()=>1);
+ const denom=weights.reduce((a,b)=>a+b,0),out=weights.map(w=>Math.floor(total*w/denom)),left=total-out.reduce((a,b)=>a+b,0);
+ const order=weights.map((w,i)=>[total*w/denom-out[i],i]).sort((a,b)=>b[0]-a[0]);for(let i=0;i<left;i++)out[order[i%order.length][1]]++;return out;
+}
+function splitCapped(total,weights,caps){
+ const out=Array(weights.length).fill(0);let active=weights.map((_,i)=>i),remaining=total;
+ while(active.length&&remaining>0){const shares=splitPop(remaining,active.map(i=>weights[i]));let clipped=false;
+  for(let j=0;j<active.length;j++){const i=active[j],cap=caps[i];if(shares[j]>cap){out[i]=cap;remaining-=cap;active.splice(j,1);clipped=true;break}}
+  if(!clipped){active.forEach((i,j)=>out[i]=shares[j]);remaining=0}
+ }
+ if(remaining>0){const i=weights.findIndex((_,j)=>caps[j]===Infinity);if(i>=0)out[i]+=remaining}
+ return out;
+}
+const populationCaps=kids=>kids.map(()=>Infinity);
+function dist(n,lockedTotal=false){
+ const kids=n.kids;if(!kids.length)return;
+ const areas=kids.map(k=>k.px||1),sp=areas.reduce((a,b)=>a+b,0),pops=Array(kids.length).fill(0),zone=n.type==='시'&&n.nong?kids.findIndex(k=>k.type==='시내동지구'):-1;
+ const guZones=n.type==='시'&&n.nong?kids.filter(k=>k.type==='구').flatMap(g=>g.kids.filter(c=>c.type==='시내동지구').map(z=>({gu:g,zone:z}))):[];
+ if(guZones.length){
+  const rural=[];const collect=k=>{if(k.type==='읍'||k.type==='면'){if(k.popTarget==null)k.popTarget=Math.round(lr(...PO[k.type]));rural.push(k)}else k.kids.forEach(collect)};kids.forEach(k=>{if(k.type==='구')k.kids.forEach(collect)});
+  let ruralTotal=rural.reduce((a,k)=>a+k.popTarget,0),budget=Math.max(0,n.pop-40000);if(ruralTotal>budget){const scaled=splitPop(budget,rural.map(k=>k.popTarget));rural.forEach((k,i)=>k.popTarget=scaled[i]);ruralTotal=scaled.reduce((a,b)=>a+b,0)}
+  const coreWeights=guZones.map(({gu})=>Math.pow(Math.max(1,gu.px||1),.75)*rr(.65,1.35)),coreShares=splitPop(n.pop-ruralTotal,coreWeights);guZones.forEach(({gu,zone},i)=>{zone.popTarget=coreShares[i];gu.popTarget=coreShares[i]+gu.kids.filter(k=>k.type==='읍'||k.type==='면').reduce((a,k)=>a+(k.popTarget||0),0)});kids.forEach((k,i)=>{pops[i]=k.type==='구'?k.popTarget||0:0});
+ }else if(zone>=0){
+  const rural=[];
+  const collect=k=>{if(k.type==='읍'||k.type==='면'){const range=PO[k.type];k.popTarget=Math.round(lr(range[0],range[1]));rural.push(k)}else if(k.type==='구')k.kids.forEach(collect)};
+  kids.forEach((k,i)=>{if(i!==zone)collect(k)});
+  let ruralTotal=rural.reduce((a,k)=>a+k.popTarget,0),budget=Math.max(0,n.pop-40000);
+  if(ruralTotal>budget){if(lockedTotal){const allocated=splitPop(budget,rural.map(k=>k.popTarget));rural.forEach((k,i)=>k.popTarget=allocated[i]);ruralTotal=allocated.reduce((a,b)=>a+b,0)}else{n.pop=40000+ruralTotal;n.hh=Math.round(n.pop/rr(1.9,2.5))}}
+  pops[zone]=n.pop-ruralTotal;
+  kids.forEach((k,i)=>{if(i===zone)return;if(k.type==='읍'||k.type==='면')pops[i]=k.popTarget||0;else if(k.type==='구')pops[i]=k.kids.reduce((a,c)=>a+(c.popTarget||0),0)});
+ }else if(n.type==='구'&&n.par&&n.par.type==='시'&&n.par.nong&&kids.some(k=>k.popTarget!=null)){
+  const weights=kids.map(k=>k.popTarget||0),sum=weights.reduce((a,b)=>a+b,0);if(sum>0){splitCapped(n.pop,weights,populationCaps(kids)).forEach((v,i)=>pops[i]=v)}else{const w=kids.map(k=>(k.px||1)*(DW[k.type]||1)*rr(.8,1.25));splitCapped(n.pop,w,populationCaps(kids)).forEach((v,i)=>pops[i]=v)}
+ }else{
+  const w=kids.map(k=>(k.px||1)*(DW[k.type]||1)*rr(.8,1.25));splitCapped(n.pop,w,populationCaps(kids)).forEach((v,i)=>pops[i]=v);
+ }
+ kids.forEach((k,i)=>stat(k,n.area*areas[i]/sp,pops[i]));
+}
+function prep(){
+ Bd=new Uint8Array(W2);
+ for(let y=0;y<H-1;y++)for(let x=0;x<W-1;x++){
+  const p=y*W+x;
+  for(const q of[p+1,p+W]){
+   const g1=G[p],g2=G[q],r1=g1>=0&&g1<rootCount,r2=g2>=0&&g2<rootCount;let k=0;
+   if(r1&&r2){if(g1!==g2)k=(mapUnits[g1].exp||mapUnits[g2].exp)?3:2;else if(L2[p]!==L2[q])k=3}
+   else if(r1!==r2)k=(g1<0||g2<0)?1:4;
+   if(k){if(k>Bd[p])Bd[p]=k;if(k>2&&k>Bd[q])Bd[q]=k}
+  }
+ }
+ Dm=new Float32Array(W2);for(let p=0;p<W2;p++)Dm[p]=Bd[p]?0:1e6;
+ for(let y=1;y<H-1;y++)for(let x=1;x<W-1;x++){const p=y*W+x;Dm[p]=Math.min(Dm[p],Dm[p-1]+1,Dm[p-W]+1,Dm[p-W-1]+1.41,Dm[p-W+1]+1.41)}
+ for(let y=H-2;y>0;y--)for(let x=W-2;x>0;x--){const p=y*W+x;Dm[p]=Math.min(Dm[p],Dm[p+1]+1,Dm[p+W]+1,Dm[p+W+1]+1.41,Dm[p+W-1]+1.41)}
+ const bd=new Float32Array(leaves.length).fill(-1),bp=new Int32Array(leaves.length),nd=new Float32Array(nbrs.length).fill(-1),np=new Int32Array(nbrs.length);
+ for(let p=0;p<W2;p++){const g=G[p];if(g>=rootCount){const i=g-rootCount;if(i<nbrs.length&&Dm[p]>nd[i]){nd[i]=Dm[p];np[i]=p}}else if(g>=0){const l=L2[p];if(l>=0&&Dm[p]>bd[l]){bd[l]=Dm[p];bp[l]=p}}}
+ leaves.forEach((l,i)=>{const n=l.n;n.md=bd[i];if(bd[i]>=0){n.lx=bp[i]%W;n.ly=(bp[i]/W)|0}});
+ nbrs.forEach((n,i)=>{n.md=nd[i];if(nd[i]>=0){n.lx=np[i]%W;n.ly=(np[i]/W)|0}});
+}let showH=true;
+function draw(canvas=$('cv'),selection=sel){
+ const ctx=canvas.getContext('2d'),img=ctx.createImageData(W,H),d=img.data;
+ const cols=leaves.map(l=>{const t=l.n.type,hi=selection&&(l.n===selection||l.p===selection);return hi?[255,226,110]:(t==='동'||t==='구'||t==='통'||t==='시내동지구')?[255,249,230]:[255,255,255]});
+ const BC=[0,[28,38,200],[226,64,140],[226,64,140],[28,38,200]];
+ for(let p=0;p<W2;p++){
+  const g=G[p];let c;
+  if(g<0){const y=(p/W)|0;c=[190-y*.03,226-y*.03,243]}else if(g>=rootCount)c=[216,219,222];else c=cols[L2[p]]||[255,255,255];
+  const k=Bd[p];if(k)c=BC[k];
+  const q=p*4;d[q]=c[0];d[q+1]=c[1];d[q+2]=c[2];d[q+3]=255;
+ }
+ ctx.putImageData(img,0,0);
+ ctx.textAlign='center';ctx.textBaseline='middle';ctx.lineJoin='round';
+ const F='"Noto Serif KR","Noto Sans KR","Malgun Gothic","Apple SD Gothic Neo",sans-serif';
+ root.kids.forEach(k=>{if(k.exp&&k.px&&k.cx>=0){const fs=Math.max(16,Math.min(30,Math.sqrt(k.px)/(k.name.length*.55)));ctx.font='800 '+fs+'px '+F;ctx.fillStyle='rgba(60,60,150,.18)';ctx.fillText(k.name,k.cx,k.cy)}});
+ 
+ leaves.forEach(l=>{
+  const n=l.n;if(!n.px||n.md==null||n.md<2)return;
+  let fs=Math.max(7,Math.min(19,n.md*1.45/n.name.length));
+  let hj=!!(showH&&n.hanja&&n.md>9);
+  const textWidthAt=size=>{ctx.font='700 '+size+'px '+F;const korean=ctx.measureText(n.name).width;if(!hj)return korean;ctx.font='500 '+size*.88+'px '+F;return Math.max(korean,ctx.measureText(n.hanja).width)};
+  let textWidth=textWidthAt(fs);
+  const fits=(width,size,hanja)=>Math.hypot(width/2,hanja?size*1.05:size*.5)+3<=n.md;
+  while(fs>=7&&!fits(textWidth,fs,hj)){fs-=.5;textWidth=textWidthAt(fs)}
+  if(!fits(textWidth,fs,hj)){hj=false;fs=Math.min(19,n.md*1.4/n.name.length);textWidth=textWidthAt(fs);while(fs>=7&&!fits(textWidth,fs,false)){fs-=.5;textWidth=textWidthAt(fs)}}
+  if(fs<7||!fits(textWidth,fs,hj))return;  ctx.font='700 '+fs+'px '+F;ctx.lineWidth=3;ctx.strokeStyle='rgba(255,255,255,.85)';ctx.fillStyle='#1c1fc4';
+  const y=hj?n.ly-fs*.55:n.ly;ctx.strokeText(n.name,n.lx,y);ctx.fillText(n.name,n.lx,y);
+  if(hj){ctx.font='500 '+fs*.88+'px '+F;ctx.fillStyle='#111';ctx.strokeText(n.hanja,n.lx,n.ly+fs*.5);ctx.fillText(n.hanja,n.lx,n.ly+fs*.5)}
+ });
+ const title=root.name+(root.hanja?' ('+root.hanja+')':'')+' · '+root.type;
+ ctx.font='700 18px '+F;ctx.textAlign='left';const tw=ctx.measureText(title).width+22;
+ ctx.fillStyle='rgba(255,255,255,.92)';ctx.fillRect(10,10,tw,32);ctx.strokeStyle='#1c26c8';ctx.lineWidth=1;ctx.strokeRect(10.5,10.5,tw,32);
+ ctx.fillStyle='#111';ctx.fillText(title,21,27);
+}
+
+function fmt(v){return Math.round(v).toLocaleString('ko-KR')}
+function tlabel(n){if(n.type==='시')return(n.gu?'구를 둔 ':'')+(n.nong?'도농복합시':'도시형 시');return n.type}
+function overview(n){
+ let s=n.name+(n.hanja?'('+n.hanja+')':'')+'은(는) '+(n.par?n.par.name+'에 속한 ':'가상 국토의 ')+tlabel(n)+'이다. ';
+ const seat=n.seatNode?n.seatNode.name:n.seatName;
+ if(seat&&SEATW[n.type])s+=SEATW[n.type]+'은(는) '+seat+'에 있다. ';
+ if(n.kids.length){const c={};n.kids.forEach(k=>c[k.type]=(c[k.type]||0)+1);s+='관할 구역은 '+Object.keys(c).map(t=>t+' '+c[t]+'곳'+(t==='시'&&n.type==='도'?'':'')).join(', ')+'이다. ';
+  const u=n.kids.filter(k=>['동','구','시'].includes(k.type)),rl=n.kids.filter(k=>['읍','면','군'].includes(k.type));
+  if(u.length&&rl.length){const sa=a=>a.reduce((x,k)=>x+k.area,0),sp=a=>a.reduce((x,k)=>x+k.pop,0);s+='도시 지역(동·구·시)은 면적의 '+Math.round(sa(u)/n.area*100)+'%, 인구의 '+Math.round(sp(u)/n.pop*100)+'%를 차지하며, 중심 시가지 바깥으로 농어촌 지역이 펼쳐진다. '}}
+ const cr=n.px?n.co/Math.sqrt(n.px)/4:0;
+ s+=(cr>.35?'해안선을 끼고 있어 ':'내륙에 자리해 ')+n.ind+'이 주요 산업이다. ';
+
+ return s;
+}
+function info(){
+ const n=sel||root,b=$('info');b.replaceChildren();
+ const h=document.createElement('h3');h.textContent=n.name+(n.hanja?' ('+n.hanja+')':'')+' · '+tlabel(n)+(sel?'':' · 전체 개요');b.appendChild(h);
+ const kv=(k,v)=>{const d=document.createElement('div');d.className='kv';const a=document.createElement('b'),c=document.createElement('span');a.textContent=k;c.textContent=v;d.append(a,c);b.appendChild(d)};
+ if(n.par)kv('소속',n.par.name);
+ const seat=n.seatNode?n.seatNode.name:n.seatName;if(seat&&SEATW[n.type])kv('소재지',seat+' ('+SEATW[n.type]+')');
+ if(HEAD[n.type])kv(HEAD[n.type],n.head);
+ if(n.area!=null){kv('면적',n.area.toFixed(n.area<10?2:1)+' ㎢');kv('인구',fmt(n.pop)+'명 (세대 '+fmt(n.hh)+')');kv('인구밀도',fmt(n.pop/n.area)+'명/㎢')}
+ const p=document.createElement('p');p.id='ov';if(n.area!=null)p.textContent=overview(n);b.appendChild(p);
+}
+function buildList(){
+ const L=$('list');L.replaceChildren();
+ const row=(n,lv)=>{
+  const r=document.createElement('div');r.className='item'+(lv?' ind':'')+(sel===n?' sel':'');r._n=n;
+  if(n.type==='읍'||n.type==='면'){
+   const t=document.createElement('select');t.className='tag';t.setAttribute('aria-label','행정구역 단위');
+   ['읍','면'].forEach(v=>{const o=document.createElement('option');o.value=v;o.textContent=v;t.appendChild(o)});
+   t.value=n.type;t.onchange=()=>{const stem=n.name.replace(/(읍|면)$/,'');n.type=t.value;n.name=boundedName(stem+n.type);if(n.hanja)n.hanja=n.hanja.replace(/[邑面]$/,n.type==='읍'?'邑':'面');buildList();draw();info()};r.appendChild(t);
+  }else{const t=document.createElement('div');t.className='tag';t.textContent=n.type+(n.gu?'*':'');r.appendChild(t)}
+  const name=document.createElement('input');
+  const hanja=document.createElement('input');hanja.className='hj';
+  for(const [input,key,label] of [[name,'name','지명'],[hanja,'hanja','한자']]){
+   input.type='text';input.maxLength=MAX_NAME_LENGTH;input.value=n[key];input.setAttribute('aria-label',label);
+   input.oninput=()=>{n[key]=boundedName(input.value);draw();info()};
+   input.onfocus=()=>select(n,false);
+  }
+  r.append(name,hanja);L.appendChild(r);
+ };
+ root.kids.forEach(k=>{row(k,0);if(k.exp)k.kids.forEach(g=>row(g,1))});
+}
+function select(n,scroll){
+ sel=n;document.querySelectorAll('.item').forEach(e=>{e.classList.toggle('sel',e._n===n);if(scroll&&e._n===n){e.scrollIntoView({block:'nearest'})}});
+ draw();info();
+}
+
+function captureMap(){
+ return{root,leaves,L1,L2,G,Bd,Dm,WX,WY,nbrs,mapUnits,rootCount,sel,seed:S,drillType,typeValue:$('type').value,nong:$('nong').checked,hj:$('hj').checked,counts:Array.from(document.querySelectorAll('#counts input')).map(i=>[i.dataset.k||i.dataset.gk,i.value,i.dataset.guIndex??null]),rname:$('rname').value,rhanja:$('rhanja').value};
+}
+function updateBackButton(){const b=$('back');if(b)b.disabled=!viewHistory.length}
+function restoreMap(st){
+ root=st.root;leaves=st.leaves;L1=st.L1;L2=st.L2;G=st.G;Bd=st.Bd;Dm=st.Dm;WX=st.WX;WY=st.WY;nbrs=st.nbrs;mapUnits=st.mapUnits;rootCount=st.rootCount;sel=st.sel;S=st.seed;R=mkRng(S);drillType=st.drillType;
+ $('type').value=st.typeValue;$('nong').checked=st.nong;$('hj').checked=st.hj;showH=st.hj;$('rname').value=st.rname;$('rhanja').value=st.rhanja;
+ buildCounts(drillType||null);for(const [k,v,gi] of st.counts){if(gi!=null)continue;const i=document.querySelector('#counts input[data-k="'+k+'"]');if(i)i.value=v}applyNong();for(const [k,v,gi] of st.counts){if(gi==null)continue;const i=document.querySelector('#counts input[data-gu-index="'+gi+'"][data-gk="'+k+'"]');if(i)i.value=v}
+ used.clear();const addNames=n=>{if(n.name)used.add(n.name);(n.kids||[]).forEach(addNames)};if(root)addNames(root);
+ draw();buildList();info();updateBackButton();
+}
+function clearMapHistory(){viewHistory=[];drillCache=new WeakMap();pendingDrillNode=null;updateBackButton()}
+function goBack(){if(!viewHistory.length)return;restoreMap(viewHistory.pop())}
+function countField(caption,id,value){
+ const row=document.createElement('div');row.className='row';
+ const label=document.createElement('label');label.textContent=caption;label.htmlFor=id;
+ const input=document.createElement('input');input.id=id;input.type='number';input.min='0';input.max='20';input.value=value;
+ row.append(label,input);
+ return {row,input};
+}
+function renderGuSettings(){
+ const host=$('guSettings'),t=drillType||$('type').value,guInput=document.querySelector('#counts input[data-k="gu"]');if(!host)return;const old=new Map();document.querySelectorAll('#counts input[data-gu-index]').forEach(i=>old.set(i.dataset.guIndex+':'+i.dataset.gk,i.value));host.replaceChildren();const count=t==='시'&&$('nong').checked?Math.max(0,Math.min(20,parseInt(guInput?.value,10)||0)):0;host.hidden=!count;if(!count)return;
+ const title=document.createElement('div');title.className='note';title.textContent='구별 읍·면 개수';host.appendChild(title);
+ for(let i=0;i<count;i++)for(const key of['eup','myeon']){
+  const {row,input}=countField('제'+(i+1)+'구 '+FL[key],'district-'+i+'-'+key,old.get(i+':'+key)??DEF['구'][key]);
+  input.dataset.guIndex=i;input.dataset.gk=key;host.appendChild(row);
+ }
+}
+function buildCounts(typeOverride=null){
+ const t=typeOverride||drillType||$('type').value,box=$('counts');box.replaceChildren();
+ FIELDS[t].forEach(k=>{
+  const {row,input}=countField(FL[k],'count-'+k,DEF[t][k]);
+  input.dataset.k=k;
+  if(t==='시'&&k==='gu'){input.addEventListener('input',applyNong);input.addEventListener('change',()=>{if(+input.value===1)input.value=2;applyNong()})}
+  box.appendChild(row);
+ });
+ if(t==='시'){const groups=document.createElement('div');groups.id='guSettings';box.appendChild(groups)}
+ $('hint').textContent=typeOverride?'선택 구역의 '+t+' 하위 행정구역을 생성합니다.':NOTE[t]||'';$('nongbox').style.display=['도','시','구'].includes(t)?'flex':'none';applyNong();
+}
+function applyNong(){
+ const t=drillType||$('type').value,on=$('nong').checked,guCount=+(document.querySelector('#counts input[data-k="gu"]')?.value||0),perGu=t==='시'&&on&&guCount>0;
+ document.querySelectorAll('#counts input[data-k]').forEach(i=>{
+  if(t==='시'&&i.dataset.k==='dong'){i.parentElement.style.display=on?'none':'flex';i.disabled=on;if(on)i.value=0;else if(!+i.value)i.value=DEF[t].dong}
+  if((t==='시'||t==='구'||t==='도')&&(i.dataset.k==='eup'||i.dataset.k==='myeon')){i.parentElement.style.display=perGu?'none':'flex';i.disabled=!on;if(!on)i.value=0;else if(!+i.value)i.value=DEF[t][i.dataset.k]||1}
+ });renderGuSettings();
+}
+
+for(const type of ['시','군','구']){
+ const option=document.createElement('option');option.value=type;option.textContent=type;$('type').appendChild(option);
+}
+$('type').onchange=()=>{drillType=null;clearMapHistory();buildCounts();$('rname').value='';$('rhanja').value=''};
+$('nong').onchange=applyNong;
+$('hj').onchange=()=>{showH=$('hj').checked;draw()};
+$('gen').onclick=()=>{clearMapHistory();generate(true)};
+$('rnd').onclick=()=>{const t=drillType||$('type').value;document.querySelectorAll('#counts input:not(:disabled)').forEach(i=>{const b=DEF[i.dataset.gk?'구':t][i.dataset.gk||i.dataset.k];i.value=Math.max(0,Math.round(Math.max(1,b)*(.5+Math.random()*1.3)))});applyNong();clearMapHistory();generate(true)};
+$('rname').oninput=()=>{if(root){root.name=boundedName($('rname').value);draw();info()}};
+$('rhanja').oninput=()=>{if(root){root.hanja=boundedName($('rhanja').value);draw();info()}};
+$('cv').onclick=e=>{
+ const canvas=$('cv'),r=canvas.getBoundingClientRect();
+ const x=Math.floor((e.clientX-r.left-canvas.clientLeft)/canvas.clientWidth*W);
+ const y=Math.floor((e.clientY-r.top-canvas.clientTop)/canvas.clientHeight*H);
+ const hit=x>=0&&x<W&&y>=0&&y<H?leaves[L2[y*W+x]]:null;
+ select(hit?.n||null,true);
+};
+function selectedBoundary(n){
+ const mask=new Uint8Array(W2);let minX=W,minY=H,maxX=-1,maxY=-1,top=mapUnits.indexOf(n);
+ for(let p=0;p<W2;p++){
+  let hit=top>=0&&G[p]===top;
+  if(!hit&&L2[p]>=0){const l=leaves[L2[p]];hit=l.n===n||l.p===n}
+  if(hit){mask[p]=1;const x=p%W,y=(p/W)|0;if(x<minX)minX=x;if(x>maxX)maxX=x;if(y<minY)minY=y;if(y>maxY)maxY=y}
+ }
+ if(maxX<minX||maxY<minY)return new Int32Array();
+ const sw=maxX-minX+1,sh=maxY-minY+1,scale=Math.min((W-80)/sw,(H-80)/sh),tw=Math.max(1,Math.round(sw*scale)),th=Math.max(1,Math.round(sh*scale)),ox=Math.floor((W-tw)/2),oy=Math.floor((H-th)/2),out=[];
+ for(let y=0;y<th;y++){const sy=Math.max(minY,Math.min(maxY,Math.round(minY+y/scale)));for(let x=0;x<tw;x++){const sx=Math.max(minX,Math.min(maxX,Math.round(minX+x/scale)));if(mask[sy*W+sx])out.push((oy+y)*W+ox+x)}}
+ return Int32Array.from(out);
+}
+$('drill').onclick=()=>{
+ if(!sel){alert('먼저 지도에서 구역을 선택하세요.');return}
+ if(!FIELDS[sel.type]){alert('이 단위는 더 이상 하위 지도를 만들 수 없습니다.');return}
+ const cached=drillCache.get(sel);viewHistory.push(captureMap());
+ if(cached){restoreMap(cached);return}
+ const boundary=selectedBoundary(sel);if(boundary.length<16){viewHistory.pop();updateBackButton();alert('선택한 구역의 지도 경계를 읽지 못했습니다.');return}
+ pendingDrillNode=sel;
+ const inheritedSeat=Object.assign(sel.seatNode?{name:sel.seatNode.name,hanja:sel.seatNode.hanja,type:sel.seatNode.type}:sel.seatName?{name:sel.seatName,hanja:'',type:SEATT[sel.type]}:{},{area:sel.area,pop:sel.pop,hh:sel.hh,year:sel.year,ind:sel.ind,head:sel.head});
+ drillType=['읍','면','동','리','시내동지구'].includes(sel.type)?sel.type:null;if(!drillType)$('type').value=sel.type;buildCounts(drillType||sel.type);$('nong').checked=!!sel.nong;applyNong();
+ if(sel.type==='시'){const g=document.querySelector('#counts input[data-k=gu]');if(g)g.value=sel.gu?Math.max(2,sel.gu):0}
+ $('rname').value=sel.name;$('rhanja').value=sel.hanja;generate(true,boundary,inheritedSeat);
+};
+$('back').onclick=goBack;
+$('png').onclick=()=>{
+ const canvas=document.createElement('canvas');
+ canvas.width=W;canvas.height=H;
+ const filename=(root.name||'map').replace(/[\\/:*?"<>|\s]/g,'_')+'.png';
+ $('status').textContent='';
+ draw(canvas,null);
+ canvas.toBlob(blob=>{
+  if(!blob){$('status').textContent='PNG 파일을 만들 수 없습니다.';return}
+  const url=URL.createObjectURL(blob);
+  const link=document.createElement('a');link.href=url;link.download=filename;
+  document.body.appendChild(link);link.click();link.remove();
+  setTimeout(()=>URL.revokeObjectURL(url),60000);
+ },'image/png');
+};
+buildCounts();generate(false);
+</script>
+</body>
+</html>
+
+

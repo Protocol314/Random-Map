@@ -1,0 +1,8 @@
+debug.log
+node_modules/
+.wrangler/
+.vsf/
+.env
+.env.*
+.dev.vars
+.dev.vars.*

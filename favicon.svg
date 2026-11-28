@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <title>Random Map 나침반</title>
+  <path fill="#203b30" d="M0 0h64v64H0z"/>
+  <circle cx="32" cy="32" r="25" fill="none" stroke="#d7b77e" stroke-width="2.5"/>
+  <path d="M32 8v5m24 19h-5M32 56v-5M8 32h5" fill="none" stroke="#d7b77e" stroke-width="2"/>
+  <path fill="#f0d59d" d="M46 18 37 37l-10-10z"/>
+  <path fill="#8ca995" d="M18 46 27 27l10 10z"/>
+  <circle cx="32" cy="32" r="2" fill="#203b30"/>
+</svg>
