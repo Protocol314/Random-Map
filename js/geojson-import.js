@@ -14,6 +14,7 @@
     "place", "region", "settlement", "peak", "river", "contour", "coastline",
     "region-border", "boundary", "road", "water", "line", "area", "settlement-area", "castle", "wall",
   ]);
+  const settlementRanks = new Set(["capital", "city", "town", "village"]);
   const isObject = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
   const bounded = (number, low, high) => typeof number === "number" && Number.isFinite(number) && number >= low && number <= high;
 
@@ -112,7 +113,13 @@
     return undefined;
   }
 
-  function infrastructureProperties(source, kind) {
+  function settlementRank(value) {
+    if (typeof value !== "string" || value.length > 24) return undefined;
+    const rank = value.trim().toLowerCase();
+    return settlementRanks.has(rank) ? rank : undefined;
+  }
+
+  function infrastructureProperties(source, kind, type) {
     const validId = (id) => Number.isSafeInteger(id) && id >= 0;
     if (kind === "road") {
       const { a, b } = source;
@@ -122,6 +129,10 @@
     const info = {};
     if (validId(source.settlementId)) info.settlementId = source.settlementId;
     if (kind !== "settlement" && bounded(source.radiusKm, 0, 50000)) info.radiusKm = source.radiusKm;
+    if (kind === "settlement" && type === "point") {
+      const rank = settlementRank(source.placeType) ?? settlementRank(source.place);
+      if (rank) info.placeType = rank;
+    }
     return info;
   }
 
@@ -207,7 +218,7 @@
       features.push({
         id: features.length, type, points, name: text(info.name), nameEn: text(info.nameEn), kind: info.kind,
         level: info.level ?? (type === "point" ? points[2] ?? null : null),
-        ...infrastructureProperties(info.properties, info.kind),
+        ...infrastructureProperties(info.properties, info.kind, type),
       });
     }
 
@@ -427,7 +438,7 @@
 
     for (const item of dataset.features) {
       const { id, type, points, name, nameEn, kind, level: elevation } = item;
-      const info = { id, name, nameEn, kind, level: elevation, ...infrastructureProperties(item, kind) };
+      const info = { id, name, nameEn, kind, level: elevation, ...infrastructureProperties(item, kind, type) };
       if (type === "point") {
         const [lon, lat, z] = points;
         const located = point([unwrapNear(lon, center), lat, z]);

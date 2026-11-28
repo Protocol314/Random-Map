@@ -4,12 +4,19 @@
   const mix = (a, b, t) => a + (b - a) * t;
   const font = '"Malgun Gothic", "Apple SD Gothic Neo", system-ui, sans-serif';
   const contourStyles = { subtle: [0.7, 0.60], standard: [1, 1], bold: [1.65, 1.30] };
-  const roadInk = '#75513a';
-  const castleInk = '#673c47';
+  const castleInk = '#482737';
+  const capitalInk = '#70372b';
+  const settlementAreaInk = '#943e23';
+  const settlementAreaHalo = '#fff1cf';
+  const wallDash = [2.5, 2.1];
+  const settlementRadii = { capital: 5.6, city: 3.65, town: 3.0, village: 1.65 };
+  const castleClearance = 6.3;
+  const pairedCastleScale = 0.76;
   const infrastructureLayers = new Map([
     ['road', 'roads'], ['settlement-area', 'settlementAreas'], ['castle', 'fortifications'], ['wall', 'fortifications'],
   ]);
   const castleSurface = { kind: 'castle' };
+  const areaSurface = { kind: 'settlement-area' };
   const visualFoundationZ = -0.073;
   const detailSettings = {
     balanced: { minimumScale: 1, maxScale: 1.5, maxPixels: 4200000, rasterScale: 2.5, mesh: 84, zoomMesh: 128, voxels: 48, shadingScale: 1 },
@@ -248,11 +255,40 @@
       case 'region':
       case 'region-border':
       case 'boundary': return [palette.boundary, 1.45, 0.86, [4, 3], palette.boundary];
-      case 'road': return [roadInk, 1.2, 0.93, [], roadInk];
-      case 'settlement-area': return ['#936333', 1.12, 0.86, [], '#c98745'];
       case 'castle':
-      case 'wall': return [castleInk, 1.72, 0.96, [], castleInk];
+        return [castleInk, 1.72, 0.96, [], castleInk];
       default: return [palette.ink, 1.45, 0.82, [], '#8d9c69'];
+    }
+  }
+
+  function strokePath(ctx, color, width, opacity = 1, dash = []) {
+    ctx.strokeStyle = color;
+    ctx.lineWidth = width;
+    ctx.globalAlpha = opacity;
+    ctx.setLineDash(dash);
+    ctx.stroke();
+  }
+
+  function drawInfrastructurePath(ctx, kind, fillable, selected = false) {
+    if (selected) strokePath(ctx, '#fff2a7', 5.6, 0.9);
+    if (kind === 'road') {
+      strokePath(ctx, '#66482c', 3.8, 0.98);
+      strokePath(ctx, '#fff0ba', 2.7);
+      strokePath(ctx, '#c47b29', 1.4);
+    } else if (kind === 'wall') {
+      strokePath(ctx, '#f3e0c9', 3.8, 0.94);
+      strokePath(ctx, castleInk, 2.65);
+      ctx.lineCap = 'butt';
+      strokePath(ctx, '#d2b4a6', 0.9, 1, wallDash);
+      ctx.lineCap = 'round';
+    } else {
+      if (fillable) {
+        ctx.fillStyle = '#df9d4c';
+        ctx.globalAlpha = selected ? 0.36 : 0.24;
+        ctx.fill('evenodd');
+      }
+      strokePath(ctx, settlementAreaHalo, 2.65, 0.9);
+      strokePath(ctx, settlementAreaInk, 1.45);
     }
   }
 
@@ -274,7 +310,6 @@
       for (const feature of items) {
         if (synthetic ? view[infrastructureLayers.get(feature.kind)] === false : !visibleFeature(feature, view)) continue;
         const selected = !synthetic && view.selected?.type === 'geo' && view.selected.id === feature.id;
-        const [color, width, opacity, dash, fill] = featureStyle(feature, palette, view);
         const settlementArea = feature.kind === 'settlement-area';
         ctx.beginPath();
         let fillable = polygons && (!perspective || vectorOnly || settlementArea);
@@ -288,23 +323,18 @@
         } else {
           tracePath(ctx, feature.path, project, rate, feature, detail);
         }
+        if (settlementArea || feature.kind === 'road' || feature.kind === 'wall') {
+          drawInfrastructurePath(ctx, feature.kind, fillable, selected);
+          continue;
+        }
+        const [color, width, opacity, dash, fill] = featureStyle(feature, palette, view);
         if (fillable) {
           ctx.fillStyle = selected ? '#a9803c' : fill;
-          ctx.globalAlpha = selected ? 0.34 : feature.kind === 'water' ? 0.35 : settlementArea ? 0.28 : 0.22;
+          ctx.globalAlpha = selected ? 0.34 : feature.kind === 'water' ? 0.35 : 0.22;
           ctx.fill('evenodd');
         }
-        if (feature.kind === 'road' && !selected) {
-          ctx.strokeStyle = palette.glow;
-          ctx.lineWidth = width + 1.25;
-          ctx.globalAlpha = 0.60;
-          ctx.setLineDash([]);
-          ctx.stroke();
-        }
-        ctx.strokeStyle = selected ? '#8a491b' : color;
-        ctx.lineWidth = selected ? Math.max(2.5, width + 1) : width;
-        ctx.globalAlpha = selected ? 0.98 : Math.min(1, opacity);
-        ctx.setLineDash(selected ? [] : dash);
-        ctx.stroke();
+        strokePath(ctx, selected ? '#8a491b' : color, selected ? Math.max(2.5, width + 1) : width,
+          selected ? 0.98 : Math.min(1, opacity), selected ? [] : dash);
       }
     }
     ctx.restore();
@@ -333,26 +363,135 @@
     drawShapes(ctx, world, view, palette, project, perspective, false);
   }
 
-  function drawCastleMarker(ctx, x, y, palette) {
+  function drawSettlementMarker(ctx, kind, x, y, palette) {
+    const radius = settlementRadii[kind];
+    const capital = kind === 'capital';
     ctx.beginPath();
-    ctx.moveTo(x - 5.5, y + 4.5);
-    ctx.lineTo(x - 5.5, y - 5.5);
-    ctx.lineTo(x - 3.5, y - 5.5);
-    ctx.lineTo(x - 3.5, y - 2.5);
-    ctx.lineTo(x - 1, y - 2.5);
-    ctx.lineTo(x - 1, y - 5.5);
-    ctx.lineTo(x + 1, y - 5.5);
-    ctx.lineTo(x + 1, y - 2.5);
-    ctx.lineTo(x + 3.5, y - 2.5);
-    ctx.lineTo(x + 3.5, y - 5.5);
-    ctx.lineTo(x + 5.5, y - 5.5);
-    ctx.lineTo(x + 5.5, y + 4.5);
+    ctx.arc(x, y, radius, 0, Math.PI * 2);
+    if (kind === 'town') {
+      strokePath(ctx, palette.glow, 2.8);
+      strokePath(ctx, palette.ink, 1.25);
+      return;
+    }
+    ctx.fillStyle = capital ? '#fff0cf' : palette.ink;
+    ctx.fill();
+    strokePath(ctx, palette.glow, capital ? 2.9 : kind === 'city' ? 1.4 : 0.92);
+    if (!capital) return;
+    strokePath(ctx, capitalInk, 1.45);
+    ctx.beginPath();
+    for (let i = 0; i < 10; i++) {
+      const angle = Math.PI * (i / 5 - 0.5);
+      const arm = i % 2 ? 1.52 : 3.72;
+      ctx[i ? 'lineTo' : 'moveTo'](x + Math.cos(angle) * arm, y + Math.sin(angle) * arm);
+    }
+    ctx.closePath();
+    ctx.fillStyle = capitalInk;
+    ctx.fill();
+  }
+
+  function drawCastleMarker(ctx, x, y, palette, scale = 1, fortified = false) {
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.scale(scale, scale);
+    if (fortified) {
+      ctx.beginPath();
+      ctx.moveTo(-6.6, 6.8);
+      ctx.lineTo(6.6, 6.8);
+      drawInfrastructurePath(ctx, 'wall', false);
+    }
+    ctx.beginPath();
+    ctx.moveTo(-5.5, 4.5);
+    ctx.lineTo(-5.5, -5.5);
+    ctx.lineTo(-3.3, -5.5);
+    ctx.lineTo(-3.3, -2.7);
+    ctx.lineTo(-1.15, -2.7);
+    ctx.lineTo(-1.15, -5.5);
+    ctx.lineTo(1.15, -5.5);
+    ctx.lineTo(1.15, -2.7);
+    ctx.lineTo(3.3, -2.7);
+    ctx.lineTo(3.3, -5.5);
+    ctx.lineTo(5.5, -5.5);
+    ctx.lineTo(5.5, 4.5);
     ctx.closePath();
     ctx.fillStyle = castleInk;
-    ctx.strokeStyle = palette.glow;
-    ctx.lineWidth = 1.1;
     ctx.fill();
-    ctx.stroke();
+    strokePath(ctx, palette.glow, 1.45);
+    ctx.restore();
+  }
+
+  function drawMapSymbol(ctx, kind, x, y, paletteName) {
+    const palette = Object.hasOwn(paletteOptions, paletteName) ? paletteOptions[paletteName] : paletteOptions.atlas;
+    ctx.save();
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    if (Object.hasOwn(settlementRadii, kind)) {
+      drawSettlementMarker(ctx, kind, x, y, palette);
+    } else if (kind === 'castle') {
+      drawCastleMarker(ctx, x, y, palette);
+    } else if (infrastructureLayers.has(kind)) {
+      ctx.beginPath();
+      if (kind === 'settlement-area') {
+        ctx.moveTo(x - 7, y - 3);
+        ctx.lineTo(x + 1, y - 5);
+        ctx.lineTo(x + 7, y - 2);
+        ctx.lineTo(x + 6, y + 4);
+        ctx.lineTo(x - 5, y + 4);
+        ctx.closePath();
+      } else {
+        ctx.moveTo(x - 9, y + 2);
+        ctx.lineTo(x - 3, y - 1);
+        ctx.lineTo(x + 3, y - 1);
+        ctx.lineTo(x + 9, y + 1);
+      }
+      drawInfrastructurePath(ctx, kind, kind === 'settlement-area');
+    }
+    ctx.restore();
+  }
+
+  function settlementSymbol(item) {
+    const rank = item.placeType || item.kind;
+    return Object.hasOwn(settlementRadii, rank) ? rank : null;
+  }
+
+  function markerBox(x, y, clearance) {
+    return { left: x - clearance, right: x + clearance, top: y - clearance, bottom: y + clearance };
+  }
+
+  function boxesOverlap(a, b) {
+    return a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top;
+  }
+
+  function boxFits(bounds, { left, right, top, bottom }) {
+    return left > bounds.left && right < bounds.right && top > bounds.top && bottom < bounds.bottom &&
+      (!bounds.contains || (bounds.contains(left, top) && bounds.contains(right, top) && bounds.contains(left, bottom) && bounds.contains(right, bottom)));
+  }
+
+  function compactFootprint(path, center, project, feature, radius) {
+    if (!path?.length) return false;
+    const stride = Math.max(1, Math.floor(path.length / 24));
+    let visible = 0;
+    for (let i = 0; i < path.length; i += stride) {
+      const point = project(path[i], feature);
+      if (!point) continue;
+      if (Math.hypot(point.x - center.x, point.y - center.y) > radius) return false;
+      visible++;
+    }
+    return visible >= 2;
+  }
+
+  function drawAreaPresence(ctx, x, y, radius) {
+    ctx.beginPath();
+    for (const horizontal of [-1, 1]) {
+      for (const vertical of [-1, 1]) {
+        const dx = horizontal * radius;
+        const dy = vertical * radius;
+        ctx.moveTo(x + dx - horizontal * 2.2, y + dy);
+        ctx.lineTo(x + dx, y + dy);
+        ctx.lineTo(x + dx, y + dy - vertical * 2.2);
+      }
+    }
+    strokePath(ctx, settlementAreaHalo, 1.9, 0.94);
+    strokePath(ctx, settlementAreaInk, 1.0);
   }
 
   function drawLabels(ctx, world, view, palette, project, bounds, perspective, reserved) {
@@ -360,32 +499,79 @@
     const points = [];
     const markerCells = new Set();
     const castles = new Map();
+    const areas = new Map();
+    const imported = world.geo?.points || [];
+    const importedCastles = new Map();
+    const importedWalls = new Map();
+    const importedAreas = new Map();
+    const attached = new Set();
+    const origin = ({ x, y, z }) => `${x}:${y}:${z ?? ''}`;
     if (view.generated !== false && view.fortifications !== false) {
       for (const castle of world.infrastructure?.castles || []) castles.set(castle.id, castle);
+    }
+    if (view.generated !== false && view.settlementAreas !== false) {
+      for (const area of world.infrastructure?.areas || []) areas.set(area.id, area.ring);
+    }
+    if (view.geo !== false && view.fortifications !== false) {
+      for (const castle of imported) {
+        if (castle.kind === 'castle') importedCastles.set(origin(castle), castle);
+      }
+      if (importedCastles.size) {
+        for (const wall of world.geo?.lines || []) {
+          if (wall.kind === 'wall' && Number.isInteger(wall.settlementId)) importedWalls.set(wall.settlementId, wall.path);
+        }
+      }
+    }
+    if (view.geo !== false && view.settlementAreas !== false && imported.length) {
+      for (const area of world.geo?.polygons || []) {
+        if (area.kind === 'settlement-area' && Number.isInteger(area.settlementId)) importedAreas.set(area.settlementId, area.rings[0]);
+      }
     }
     const selectionMatches = (type, id) => view.selected?.type === type && view.selected.id === id;
     const add = (items, type, drawPoints = false) => {
       for (const item of items || []) {
-        const selected = selectionMatches(type, item.id);
+        let selected = selectionMatches(type, item.id);
         if (type === 'region' && !view.labels && !selected) continue;
-        const imported = type === 'geo';
-        const marker = imported ? drawPoints : type !== 'region';
-        if (imported && (!visibleFeature(item, view) || (!marker && !view.labels && !selected))) continue;
-        const fortress = type === 'settlement' ? castles.get(item.id) : null;
-        const castle = Boolean(fortress || type === 'castle' || (imported && marker && item.kind === 'castle'));
+        const importedItem = type === 'geo';
+        const marker = importedItem ? drawPoints : type !== 'region';
+        if (importedItem && (!visibleFeature(item, view) || (!marker && !view.labels && !selected))) continue;
+        const symbol = marker ? settlementSymbol(item) : null;
+        const site = importedItem && marker && (item.kind === 'settlement' || symbol);
+        const fortress = site ? importedCastles.get(origin(item)) : type === 'settlement' ? castles.get(item.id) : null;
+        const standalone = type === 'castle' || (importedItem && marker && item.kind === 'castle');
+        const castle = Boolean(fortress || standalone);
         const label = type !== 'settlement' || view.settlements || selected;
         if (!label && !castle) continue;
-        if (fortress) castles.delete(item.id);
-        const position = project(fortress || item, imported ? item : castle ? castleSurface : undefined);
+        const base = marker && !standalone && (type !== 'settlement' || label);
+        const position = project(fortress || item, castle ? castleSurface : importedItem ? item : undefined);
         if (position && position.x >= bounds.left && position.x <= bounds.right && position.y >= bounds.top && position.y <= bounds.bottom) {
-          if (imported && marker) {
+          let namedItem = item;
+          if (fortress && importedItem) {
+            importedCastles.delete(origin(item));
+            attached.add(fortress.id);
+            if (selectionMatches('geo', fortress.id)) {
+              selected = true;
+              namedItem = fortress;
+            }
+          }
+          if (importedItem && marker) {
             const cell = `${Math.floor(position.x / 6)}:${Math.floor(position.y / 6)}`;
-            if (markerCells.has(cell) && !selected && !customMarker(item)) continue;
+            if (markerCells.has(cell) && !selected && !castle && !customMarker(item)) continue;
             markerCells.add(cell);
           }
-          points.push({ ...position, item, type, selected, marker, castle, label });
-          const clearance = castle ? 6.5 : 3;
-          if (marker) occupied.push({ left: position.x - clearance, right: position.x + clearance, top: position.y - clearance, bottom: position.y + clearance });
+          if (fortress && !importedItem) castles.delete(item.id);
+          const castleItem = fortress || item;
+          const wall = importedItem ? importedWalls.get(castleItem.settlementId) : castleItem.wall;
+          const fortified = castle && compactFootprint(wall, position, project, castleSurface, 5);
+          const wallClearance = fortified ? 8.8 : castleClearance;
+          const baseClearance = symbol ? settlementRadii[symbol] + 1.5 : 3;
+          const area = type === 'settlement' ? areas.get(item.id) : site ? importedAreas.get(item.settlementId) : undefined;
+          const areaPresence = base && compactFootprint(area, position, project, areaSurface, baseClearance + 0.5) &&
+            boxFits(bounds, markerBox(position.x, position.y, baseClearance + 2.3));
+          const clearance = base ? baseClearance + (areaPresence ? 2.3 : 0) : (castle ? wallClearance : 0);
+          points.push({ ...position, item: namedItem, type, selected, castle, label, base, symbol, fortified, wallClearance, clearance,
+            areaPresence: areaPresence ? baseClearance + 1.2 : 0 });
+          if (marker) occupied.push(markerBox(position.x, position.y, clearance));
         }
       }
     };
@@ -396,20 +582,33 @@
       if (view.labels || view.selected?.type === 'peak') add((world.peaks || []).filter(item => view.labels || selectionMatches('peak', item.id)), 'peak');
     }
     if (world.geo) {
-      const imported = world.geo.points || [];
-      const castlesFirst = imported.filter(item => item.kind === 'castle');
-      add(castlesFirst, 'geo', true);
-      add(castlesFirst.length ? imported.filter(item => item.kind !== 'castle') : imported, 'geo', true);
+      add(imported.filter(item => item.kind !== 'castle'), 'geo', true);
+      add(imported.filter(item => item.kind === 'castle' && !attached.has(item.id)), 'geo', true);
       add((world.geo.labels || []).filter(item => item.geometry !== 'point'), 'geo');
     }
     const priority = (point) => {
       if (point.selected) return 0;
-      if (point.item.kind === 'capital' || customMarker(point.item)) return 1;
+      if (point.symbol === 'capital' || customMarker(point.item)) return 1;
       if (point.type === 'region' || point.item.geometry === 'polygon') return 2;
-      if (point.item.kind === 'city' || point.item.kind === 'settlement') return 3;
+      if (point.symbol === 'city' || point.item.kind === 'settlement') return 3;
       return point.item.kind === 'contour' ? 6 : 4;
     };
     points.sort((a, b) => priority(a) - priority(b));
+    for (const point of points) {
+      if (!point.castle || !point.base) continue;
+      const clearance = point.wallClearance * pairedCastleScale;
+      const gap = point.clearance + clearance + 1.5;
+      const candidates = [[gap, -1.5], [-gap, -1.5], [0, -gap], [0, gap]].map(([dx, dy]) => {
+        const x = point.x + dx;
+        const y = point.y + dy;
+        return { x, y, box: markerBox(x, y, clearance) };
+      });
+      const fitting = candidates.filter(({ box }) => boxFits(bounds, box));
+      const available = ({ box }) => !occupied.some(item => boxesOverlap(box, item)) && !reserved.some(item => boxesOverlap(box, item));
+      const position = fitting.find(available) || fitting[0] || candidates[0];
+      point.castlePosition = position;
+      occupied.push(position.box);
+    }
     ctx.save();
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
@@ -417,7 +616,8 @@
     const lineLabels = new Set();
     let geometryLabels = 0;
     for (const point of points) {
-      const { item, x, y, type, selected, marker, castle, label } = point;
+      const { item, x, y, type, selected, castle, label, base, symbol, fortified, castlePosition } = point;
+      if (point.areaPresence) drawAreaPresence(ctx, x, y, point.areaPresence);
       if (selected) {
         ctx.beginPath();
         ctx.strokeStyle = '#f6d482';
@@ -428,14 +628,17 @@
         ctx.lineWidth = 0.75;
         ctx.stroke();
       }
-      if (castle) drawCastleMarker(ctx, x, y, palette);
-      else if (type === 'settlement' || (type === 'geo' && marker && item.kind !== 'peak')) {
-        const major = item.kind === 'capital' || item.kind === 'city';
-        const pin = item.kind === 'capital' || customMarker(item);
-        const radius = pin ? 3.9 : major ? 2.8 : type === 'geo' ? 2.7 : 2.1;
-        ctx.fillStyle = major || pin ? '#ab6242' : type === 'geo' ? palette.stream : palette.ink;
+      if (castle) {
+        if (castlePosition) drawCastleMarker(ctx, castlePosition.x, castlePosition.y, palette, pairedCastleScale, fortified);
+        else drawCastleMarker(ctx, x, y, palette, 1, fortified);
+      }
+      if (base && symbol) drawSettlementMarker(ctx, symbol, x, y, palette);
+      else if (base && (type === 'settlement' || (type === 'geo' && item.kind !== 'peak'))) {
+        const pin = customMarker(item);
+        const radius = pin ? 3.9 : type === 'geo' ? 2.7 : 2.1;
+        ctx.fillStyle = pin ? '#ab6242' : type === 'geo' ? palette.stream : palette.ink;
         ctx.strokeStyle = palette.glow;
-        ctx.lineWidth = major ? 1.5 : 0.9;
+        ctx.lineWidth = 0.9;
         ctx.beginPath();
         if (pin) {
           ctx.moveTo(x, y - radius * 1.5);
@@ -448,7 +651,7 @@
         }
         ctx.fill();
         ctx.stroke();
-      } else if (type === 'peak' || (type === 'geo' && marker && item.kind === 'peak')) {
+      } else if (base && (type === 'peak' || (type === 'geo' && item.kind === 'peak'))) {
         ctx.beginPath();
         ctx.moveTo(x - 4, y + 2.5);
         ctx.lineTo(x, y - 4.5);
@@ -471,19 +674,18 @@
       const region = type === 'region' || item.geometry === 'polygon';
       const compact = bounds.right - bounds.left < 420;
       const size = (region ? (compact ? 13 : 15) : (compact ? 11 : 13)) - (perspective && !selected ? 1 : 0);
-      ctx.font = `${region || selected || item.kind === 'capital' ? 700 : 560} ${size}px ${font}`;
+      ctx.font = `${region || selected || symbol === 'capital' ? 700 : 560} ${size}px ${font}`;
       const labelWidth = ctx.measureText(name).width;
-      const offset = region ? [[0, 0], [0, -17], [0, 17]] : [[0, -14], [0, 14], [labelWidth / 2 + 8, 0], [-labelWidth / 2 - 8, 0]];
+      const vertical = Math.max(14, point.clearance + size / 2 + 2);
+      const horizontal = labelWidth / 2 + Math.max(8, point.clearance + 4);
+      const offset = region ? [[0, 0], [0, -17], [0, 17]] : [[0, -vertical], [0, vertical], [horizontal, 0], [-horizontal, 0]];
       for (const [dx, dy] of offset) {
-        const left = x + dx - labelWidth / 2 - 3;
-        const right = x + dx + labelWidth / 2 + 3;
-        const top = y + dy - size / 2 - 1;
-        const bottom = y + dy + size / 2 + 1;
-        const inside = left > bounds.left && right < bounds.right && top > bounds.top && bottom < bounds.bottom &&
-          (!bounds.contains || (bounds.contains(left, top) && bounds.contains(right, top) && bounds.contains(left, bottom) && bounds.contains(right, bottom)));
-        const intersects = box => left < box.right && right > box.left && top < box.bottom && bottom > box.top;
-        if (!inside || reserved.some(intersects) || (!selected && occupied.some(intersects))) continue;
-        occupied.push({ left, right, top, bottom });
+        const box = { left: x + dx - labelWidth / 2 - 3, right: x + dx + labelWidth / 2 + 3,
+          top: y + dy - size / 2 - 1, bottom: y + dy + size / 2 + 1 };
+        const intersects = item => boxesOverlap(box, item);
+        if (!boxFits(bounds, box) || reserved.some(intersects) || (castlePosition && intersects(castlePosition.box)) ||
+            (!selected && occupied.some(intersects))) continue;
+        occupied.push(box);
         ctx.strokeStyle = palette.glow;
         ctx.lineWidth = region ? 3.6 : 3;
         ctx.fillStyle = palette.ink;
@@ -1636,5 +1838,5 @@
     };
   }
 
-  atlas.renderer = { create, voxelSettings };
+  atlas.renderer = { create, voxelSettings, drawMapSymbol };
 })();

@@ -540,11 +540,14 @@
       west: -mapWidthKm / (2 * kmPerDegree), south: -mapHeightKm / (2 * kmPerDegree),
       east: mapWidthKm / (2 * kmPerDegree), north: mapHeightKm / (2 * kmPerDegree),
     };
-    const boundWidth = bounds && (bounds.east > bounds.west ? bounds.east - bounds.west : bounds.east + 360 - bounds.west);
+    const { west, south, east, north } = metadataBounds;
+    const unwrappedEast = east < west ? east + 360 : east;
+    // Keep rounded coordinates inside the declared bounds on re-import.
+    const coordinate = (value, min, max) => Math.max(min, Math.min(max, Number(value.toFixed(7))));
     const position = ({ x, y, z }) => {
-      const longitude = bounds ? bounds.west + x * boundWidth : (x - 0.5) * mapWidthKm / kmPerDegree;
-      const latitude = bounds ? bounds.north - y * (bounds.north - bounds.south) : (0.5 - y) * mapHeightKm / kmPerDegree;
-      const coordinates = [Number((longitude > 180 ? longitude - 360 : longitude).toFixed(7)), Number(latitude.toFixed(7))];
+      const longitude = coordinate(west + x * (unwrappedEast - west), west, unwrappedEast);
+      const latitude = coordinate(north - y * (north - south), south, north);
+      const coordinates = [longitude === unwrappedEast ? east : longitude > 180 ? longitude - 360 : longitude, latitude];
       if (Number.isFinite(z)) coordinates.push(z);
       return coordinates;
     };
@@ -599,8 +602,8 @@
         if (wall.length > 1) feature("wall", "LineString", wall.map(position), properties);
       }
     }
-    function importedProperties({ name, nameEn, level, a, b, settlementId, radiusKm }) {
-      return { name, "name:en": nameEn || undefined, elevation: level, a, b, settlementId, radiusKm };
+    function importedProperties({ name, nameEn, level, a, b, settlementId, radiusKm, placeType }) {
+      return { name, "name:en": nameEn || undefined, elevation: level, a, b, settlementId, radiusKm, placeType };
     }
     lines("coastline", world.coastlines);
     for (const contour of world.contours) lines("contour", contour.paths, { elevation: contour.level });

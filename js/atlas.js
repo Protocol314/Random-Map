@@ -11,6 +11,8 @@
   const geoLabels = { place: "지점", peak: "봉우리", settlement: "정착지", custom: "가상 지명", contour: "등고선",
     river: "하천", coastline: "해안선", "region-border": "행정경계", boundary: "경계", road: "도로", water: "수역", area: "구역", line: "선",
     "settlement-area": "정착지 영역", castle: "성", wall: "성곽" };
+  const settlementKinds = ["capital", "city", "town", "village"];
+  const mapSymbolKinds = new Set([...settlementKinds, "road", "settlement-area", "castle", "wall"]);
   let integer;
   let decimal;
   let distanceNumber;
@@ -316,23 +318,54 @@
     element("elevation-stat").textContent = hasElevation ? `${integer.format(world.stats.maxElevation)} m` : "-";
   }
 
+  function mapSymbol(kind, inLegend) {
+    const canvas = node("canvas", undefined, inLegend ? "legend-symbol" : "place-map-symbol");
+    const width = inLegend ? 26 : 20;
+    const height = 18;
+    const scale = Math.min(3, Math.max(1, window.devicePixelRatio));
+    canvas.width = Math.round(width * scale);
+    canvas.height = Math.round(height * scale);
+    canvas.setAttribute("aria-hidden", "true");
+    const ctx = canvas.getContext("2d");
+    ctx.scale(canvas.width / width, canvas.height / height);
+    renderer.drawMapSymbol(ctx, kind, width / 2, height / 2, inLegend ? view.palette : "atlas");
+    return canvas;
+  }
+
   function legend() {
     const legendBox = element("legend");
     legendBox.dataset.palette = view.palette;
-    const items = world.sourceKind === "vectors" ? [] : view.palette === "topographic"
-      ? [["sea", "수역"], ["lowland", "저지대"], ["highland", "고지대"], ["rock", "산지"], ["snow", "최고지대"]]
-      : [["sea", "수역"], ["lowland", "초지"], ["forest", "숲"], ["sand", "모래·사막"], ["rock", "암릉"], ["snow", "설원"]];
-    if (view.rivers && showsGenerated()) items.push(["river", "하천"]);
-    for (const [key, swatch, label] of [["roads", "road", "도로"], ["settlementAreas", "settlement-area", "정착지 영역"], ["fortifications", "fortification", "성·성곽"]]) {
-      if (view[key] && !element(layers[key]).closest(".layer").hidden) items.push([swatch, label]);
+    const generated = showsGenerated();
+    const imported = view.geo ? world.geo.labels : [];
+    const ranks = new Set(generated && view.settlements ? world.settlements.map((place) => place.kind) : []);
+    for (const place of imported) if (place.kind === "settlement" && place.placeType) ranks.add(place.placeType);
+    const items = settlementKinds.filter((kind) => ranks.has(kind)).map((kind) => [kind, kindLabels[kind]]);
+    const layout = generated ? world.infrastructure : null;
+    const facilities = {
+      road: layout?.roads.length,
+      "settlement-area": layout?.areas.length,
+      castle: layout?.castles.length,
+      wall: layout?.castles.some((castle) => castle.wall.length > 1),
+    };
+    for (const [kind, available] of Object.entries(facilities)) {
+      if (view[geoInfrastructureLayers[kind]] && (available || imported.some((place) => place.kind === kind))) {
+        items.push([kind, geoLabels[kind]]);
+      }
     }
+    if (world.sourceKind !== "vectors") {
+      items.push(...(view.palette === "topographic"
+        ? [["sea", "수역"], ["lowland", "저지대"], ["highland", "고지대"], ["rock", "산지"], ["snow", "최고지대"]]
+        : [["sea", "수역"], ["lowland", "초지"], ["forest", "숲"], ["sand", "모래·사막"], ["rock", "암릉"], ["snow", "설원"]]));
+    }
+    if (view.rivers && showsGenerated()) items.push(["river", "하천"]);
     if (view.contours && world.sourceKind !== "vectors") items.push(["contour", "등고선 {height} m", { height: world.contours.interval ?? view.contourInterval }]);
     if (view.geo && source.geojson) items.push(["vector", "GeoJSON"]);
     if (view.geo && view.importedContours && !element("imported-contour-layer").hidden) items.push(["contour", "원본 등고선"]);
     if (source.labels.length) items.push(["custom", "가상 지명"]);
-    legendBox.replaceChildren(...items.map(([className, text, values]) => {
+    legendBox.replaceChildren(...items.map(([kind, text, values]) => {
       const key = node("span", undefined, "legend-item");
-      key.append(node("i", undefined, `legend-swatch ${className}`), document.createTextNode(t(text, values)));
+      const symbol = mapSymbolKinds.has(kind) ? mapSymbol(kind, true) : node("i", undefined, `legend-swatch ${kind}`);
+      key.append(symbol, document.createTextNode(t(text, values)));
       return key;
     }));
   }
@@ -366,6 +399,7 @@
   }
 
   function placeLabel(type, item) {
+    if (type === "geo" && item.kind === "settlement" && item.placeType) return t(kindLabels[item.placeType]);
     if (type === "geo") return t(geoLabels[item.kind] || geoLabels[item.geometry === "point" ? "place" : "area"]);
     if (type === "region") return t(regionLabels[item.kind] || kindLabels.region);
     return t(kindLabels[type === "settlement" ? item.kind : type]);
@@ -417,10 +451,12 @@
     const page = items.slice(listPage * pageSize, (listPage + 1) * pageSize);
     list.replaceChildren(...page.map((place, index) => {
       const row = node("button", undefined, "place-row");
-      const kind = type === "settlement" || place.kind === "custom" ? place.kind : type;
+      const marker = type === "geo" && place.kind === "settlement" ? place.placeType : place.kind;
+      const kind = type === "settlement" || marker === "custom" ? marker : type;
+      const symbol = mapSymbolKinds.has(marker) ? mapSymbol(marker, false) : node("span", undefined, `place-symbol ${kind}`);
       row.type = "button";
       row.setAttribute("aria-pressed", String(selected?.type === type && selected.id === place.id));
-      row.append(node("span", undefined, `place-symbol ${kind}`), node("strong", placeName(type, place)), node("small", placeLabel(type, place)));
+      row.append(symbol, node("strong", placeName(type, place)), node("small", placeLabel(type, place)));
       row.addEventListener("click", () => {
         selectPlace(type, place.id);
         list.children[index]?.focus({ preventScroll: true });

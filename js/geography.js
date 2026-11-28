@@ -70,6 +70,7 @@
       const symbol = {
         id: shape.id, name: shape.name, nameEn: shape.nameEn, kind: shape.kind, level: shape.level, geometry, ...center,
       };
+      if (shape.placeType) symbol.placeType = shape.placeType;
       addLabels.set(shape.id, { score, symbol });
     }
     for (const point of geo.points) annotate(point, { x: point.x, y: point.y, z: point.z }, "point");

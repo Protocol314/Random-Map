@@ -153,6 +153,8 @@ summary::-webkit-details-marker { display: none; }
 .workspace-tabs button:hover, .settings-tabs button:hover { background: #e3eadf; }
 .workspace-tabs button[aria-pressed="true"], .settings-tabs button[aria-pressed="true"] { border-color: #d1dbcf; background: #fffef8; color: #203b30; }
 .settings-tabs { display: flex; flex: none; margin: 0 10px 7px; }
+.settings > .settings-tabs { flex-wrap: wrap; }
+.settings > .settings-tabs > button { flex: 1 0 max-content; padding-inline: 1px; font-size: 0.8125rem; white-space: nowrap; }
 .settings > #world-form { display: flex; flex: 1; flex-direction: column; min-height: 0; }
 .panel-heading { flex: none; padding: 10px 12px 8px; }
 .panel-heading h2 { margin: 0; font-size: 17px; font-weight: 800; }
@@ -340,6 +342,7 @@ input[type="range"] { display: block; width: 100%; height: 17px; margin: 0; acce
 .text-button[aria-pressed="true"] { background: #e1eadc; border-color: #93aa94; }
 .map-legend { display: flex; flex: none; flex-wrap: wrap; gap: 4px 8px; min-height: 28px; padding: 5px 8px; border-top: 1px solid var(--line); background: #f4f4ea; color: #43584a; font-size: 12px; }
 .legend-item { display: inline-flex; align-items: center; gap: 4px; }
+.legend-symbol { display: block; flex: none; width: 26px; height: 18px; }
 .legend-swatch { display: inline-block; width: 12px; height: 8px; border: 1px solid #536b5b50; border-radius: 2px; background: #8eb8bb; }
 .legend-swatch.lowland { background: #bfd2a4; }
 .legend-swatch.forest { background: #8fb08b; }
@@ -374,13 +377,13 @@ input[type="range"] { display: block; width: 100%; height: 17px; margin: 0; acce
 .search-icon { position: relative; width: 9px; height: 9px; flex: none; border: 1px solid #6a8070; border-radius: 50%; }
 .search-icon::after { content: ""; position: absolute; width: 5px; height: 1px; bottom: -2px; right: -3px; background: #6a8070; transform: rotate(45deg); }
 .place-list { flex: 1 1 auto; min-height: 46px; padding: 3px 12px 7px; }
-.place-row { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 7px; width: 100%; min-height: 39px; border: 0; border-bottom: 1px solid #ebede3; background: transparent; text-align: left; padding: 5px 3px; }
+.place-row { display: grid; grid-template-columns: 22px minmax(0, 1fr) auto; align-items: center; gap: 5px; width: 100%; min-height: 39px; border: 0; border-bottom: 1px solid #ebede3; background: transparent; text-align: left; padding: 5px 3px; }
 .place-row:last-child { border-bottom-color: transparent; }
 .place-row:hover, .place-row[aria-pressed="true"] { background: #e8eee3; }
 .place-row strong { overflow: hidden; font-size: 14px; font-weight: 710; text-overflow: ellipsis; white-space: nowrap; }
 .place-row small { color: var(--muted); font-size: 12px; white-space: nowrap; }
-.place-symbol { width: 7px; height: 7px; margin: 0 3px; border-radius: 50%; background: #74927b; }
-.place-symbol.capital { border-radius: 1px; transform: rotate(45deg); background: #9a5a35; }
+.place-map-symbol { display: block; justify-self: center; width: 20px; height: 18px; }
+.place-symbol { width: 7px; height: 7px; justify-self: center; border-radius: 50%; background: #74927b; }
 .place-symbol.region { border-radius: 1px; background: #9b8b67; }
 .place-symbol.peak { clip-path: polygon(50% 0, 100% 100%, 0 100%); border-radius: 0; background: #867e72; }
 .empty-list { margin: 12px 0; color: var(--muted); font-size: 13px; }
@@ -436,9 +439,6 @@ input[type="range"] { display: block; width: 100%; height: 17px; margin: 0; acce
 .place-symbol.custom { background: #a5663c; border-radius: 0; transform: rotate(45deg); }
 .legend-swatch.vector { background: #7f9b98; }
 .legend-swatch.custom { background: #a5663c; }
-[data-palette] .legend-swatch.road { height: 0; border: 0; border-top: 2px solid #98633b; background: none; }
-[data-palette] .legend-swatch.settlement-area { border-color: #91613e; background: #dfb995; }
-[data-palette] .legend-swatch.fortification { height: 0; border: 0; border-top: 2px dashed #50374a; background: none; }
 .remove-label { margin-top: 7px; }
 .place-detail input[type="number"] { width: 100%; }
 .view-hint { overflow-wrap: anywhere; }
