@@ -826,7 +826,7 @@
     for (const { x, y, z } of mesh.vertices) measure(x, y, z);
     for (const x of [-mesh.spanX / 2, mesh.spanX / 2]) {
       for (const y of [-mesh.spanY / 2, mesh.spanY / 2]) {
-        measure(x, y, mesh.groundZ);
+        measure(x, y, mesh.foundationZ);
         if (mesh.vertical.vectorOnly && mesh.vertical.maxHeight > 0) measure(x, y, mesh.vertical.maxHeight);
       }
     }
@@ -1342,8 +1342,11 @@
     }
 
     function northUp() {
-      if (view?.mode === '3d') camera3d.yaw = 0;
-      else camera2d.angle = 0;
+      if (view?.mode === '3d') {
+        Object.assign(camera3d, { zoom: 1, x: 0, y: 0, yaw: 0 });
+      } else {
+        Object.assign(camera2d, { zoom: 1, x: 0, y: 0, angle: 0 });
+      }
       cameraChanged();
     }
 

@@ -150,7 +150,7 @@
     "이 브라우저는 지도 캔버스를 지원하지 않습니다.": "This browser does not support the map canvas.",
     "이 브라우저는 지형 캔버스를 지원하지 않습니다.": "This browser does not support the terrain canvas.",
     "지도 탐색": "Map navigation",
-    "북쪽을 위로 정렬": "Align north up",
+    "북쪽을 위로 정렬하고 전체 지도 맞춤": "Align north up and fit the whole map",
     "확대": "Zoom in",
     "축소": "Zoom out",
     "전체 지도 맞춤": "Fit whole map",
