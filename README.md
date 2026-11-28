@@ -1,7 +1,6 @@
 # Random Map
 
 [![Cloudflare에서 Random Map 열기](https://img.shields.io/badge/Cloudflare-Workers-A6470A?style=flat-square&logo=cloudflare&logoColor=white)](https://random-map.jtech-co.workers.dev/)
-[![GitHub Pages에서 Random Map 열기](https://img.shields.io/badge/GitHub-Pages-24292F?style=flat-square&logo=github&logoColor=white)](https://protocol314.github.io/Random-Map/)
 [![오프라인 실행 안내](https://img.shields.io/badge/Offline-Ready-38614B?style=flat-square)](#시작하기)
 [![MIT 라이선스 읽기](https://img.shields.io/badge/License-MIT-265466?style=flat-square)](LICENSE)
 

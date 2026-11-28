@@ -399,9 +399,13 @@
         <span class="search-icon" aria-hidden="true"></span>
         <input type="search" id="place-search" aria-label="지명 검색" placeholder="지명 검색" maxlength="64">
       </label>
-      <div id="place-list" class="place-list panel-scroll" tabindex="0" role="region" aria-label="지명 목록"></div>
-      <div id="list-pages" class="list-pages" hidden></div>
-      <section id="place-detail" class="place-detail panel-scroll" aria-label="선택한 지명 정보" hidden></section>
+      <div class="gazetteer-content">
+        <div class="place-results">
+          <div id="place-list" class="place-list panel-scroll" tabindex="0" role="region" aria-label="지명 목록"></div>
+          <div id="list-pages" class="list-pages" hidden></div>
+        </div>
+        <section id="place-detail" class="place-detail panel-scroll" tabindex="0" aria-label="선택한 지명 정보" hidden></section>
+      </div>
     </aside>
   </main>
   <dialog class="settlement-dialog panel-scroll" id="settlement-dialog" aria-labelledby="settlement-dialog-title">
