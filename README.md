@@ -2,6 +2,8 @@
 
 TRPG와 소설에 쓸 가상 지도를 브라우저에서 만드는 도구입니다. 시드로 지형과 지명을 생성하고, 실제 지형 자료를 가져와 2D 지도나 3D 메시·복셀로 탐색할 수 있습니다.
 
+[**웹에서 열기**](https://random-map.jtech-co.workers.dev/)
+
 ![영문 UI에서 영어 지명으로 생성한 Random Map 지도](media/random-map-en.webp)
 
 ## 시작하기
