@@ -1,7 +1,7 @@
 "use strict";
 
 (() => {
-  const { terrain, names, renderer, files, geography, heightmapImport, geojsonImport, zipImport, i18n } = globalThis.RandomMap;
+  const { terrain, names, renderer, files, geography, infrastructure, heightmapImport, geojsonImport, zipImport, i18n } = globalThis.RandomMap;
   const t = i18n.translate;
   i18n.initialize();
   const element = (id) => document.getElementById(id);
@@ -9,7 +9,8 @@
   const kindLabels = { capital: "수도", city: "도시", town: "소도시", village: "마을", region: "구역", peak: "봉우리" };
   const regionLabels = { country: "나라", province: "주·도", district: "시·군·구", neighborhood: "동네" };
   const geoLabels = { place: "지점", peak: "봉우리", settlement: "정착지", custom: "가상 지명", contour: "등고선",
-    river: "하천", coastline: "해안선", "region-border": "행정경계", boundary: "경계", road: "도로", water: "수역", area: "구역", line: "선" };
+    river: "하천", coastline: "해안선", "region-border": "행정경계", boundary: "경계", road: "도로", water: "수역", area: "구역", line: "선",
+    "settlement-area": "정착지 영역", castle: "성", wall: "성곽" };
   let integer;
   let decimal;
   let distanceNumber;
@@ -23,11 +24,18 @@
   const dimensions = {
     seaLevel: "sea", relief: "relief", roughness: "roughness", peakHeight: "peak-height",
     regionCount: "region-count", settlementCount: "settlement-count", riverCount: "river-count", waterLevel: "water-level",
+    roadDensity: "road-density", roadSlope: "road-slope", settlementExtent: "settlement-extent", castleCount: "castle-count", wallExtent: "wall-extent",
   };
-  const layers = { borders: "show-borders", labels: "show-labels", settlements: "show-settlements", rivers: "show-rivers", contours: "show-contours" };
+  const infrastructureLayers = { roads: "roads", settlementAreas: "areas", fortifications: "castles" };
+  const geoInfrastructureLayers = { road: "roads", "settlement-area": "settlementAreas", castle: "fortifications", wall: "fortifications" };
+  const layers = { borders: "show-borders", labels: "show-labels", settlements: "show-settlements", rivers: "show-rivers", contours: "show-contours",
+    roads: "show-roads", settlementAreas: "show-settlement-areas", fortifications: "show-fortifications" };
   const extentFields = { mapWidthKm: "map-width", mapHeightKm: "map-height" };
   const workspace = element("workspace");
   const worldForm = element("world-form");
+  const layoutDialog = element("settlement-dialog");
+  const roadTarget = element("road-target");
+  const roadConnection = element("road-connection");
   const settingsPages = document.querySelectorAll("[data-settings-page]");
   const sourcePages = document.querySelectorAll("[data-source-page]");
   const canvas2d = element("map-2d");
@@ -41,6 +49,7 @@
   let preset = settings.preset;
   let category = "settlement";
   let selected = null;
+  let layoutPlace;
   let editing = false;
   let adding = false;
   let brushGesture = null;
@@ -101,6 +110,14 @@
     for (const page of settingsPages) page.hidden = page.dataset.settingsPage !== tab;
     worldForm.hidden = tab === "data";
     pressed("button[data-settings-tab]", "settingsTab", tab);
+  }
+
+  function updateInfrastructureTab() {
+    const button = document.querySelector('[data-settings-tab="infrastructure"]');
+    const onlyVectors = world?.sourceKind === "vectors";
+    button.hidden = onlyVectors || element("scope").value === "continent";
+    element("infrastructure-fields").disabled = button.hidden;
+    if (button.hidden && button.getAttribute("aria-pressed") === "true") showSettingsTab(onlyVectors ? "data" : "basic");
   }
 
   function showSourceTab(tab) {
@@ -165,6 +182,7 @@
       title: element("world-name").value, seed: element("seed").value, style: element("style").value,
       scope: element("scope").value, preset, terrainEdits: settings.terrainEdits, resolution: settings.resolution,
       bathymetry: element("bathymetry").checked,
+      infrastructureEdits: settings.infrastructureEdits,
       legacySeed: element("seed").value === settings.seed ? settings.legacySeed : undefined,
     };
     for (const [key, id] of Object.entries(dimensions)) draft[key] = element(id).valueAsNumber;
@@ -196,6 +214,7 @@
     for (const [key, id] of Object.entries(extentFields)) element(id).value = settings[key] ?? "";
     element("bathymetry").checked = settings.bathymetry;
     updateExtentDefaults();
+    updateInfrastructureTab();
     updateNameScriptControl();
     updateRanges();
     updateDraftState();
@@ -258,6 +277,11 @@
     element("contour-interval").disabled = onlyVectors;
     element(layers.contours).closest(".layer").hidden = onlyVectors;
     for (const key of ["borders", "settlements", "rivers"]) element(layers[key]).closest(".layer").hidden = !showGenerated;
+    const importedLayers = view.geo ? new Set(world.geo.labels.map((place) => geoInfrastructureLayers[place.kind])) : null;
+    for (const [key, feature] of Object.entries(infrastructureLayers)) {
+      const generated = showGenerated && world.infrastructure?.[feature].length;
+      element(layers[key]).closest(".layer").hidden = !generated && !importedLayers?.has(key);
+    }
     for (const key of ["settlement", "region", "peak"]) document.querySelector(`[data-category="${key}"]`).hidden = !showGenerated;
     pressed("[data-mode]", "mode", view.mode);
     element("edit-terrain").setAttribute("aria-pressed", String(editing));
@@ -299,6 +323,9 @@
       ? [["sea", "수역"], ["lowland", "저지대"], ["highland", "고지대"], ["rock", "산지"], ["snow", "최고지대"]]
       : [["sea", "수역"], ["lowland", "초지"], ["forest", "숲"], ["sand", "모래·사막"], ["rock", "암릉"], ["snow", "설원"]];
     if (view.rivers && showsGenerated()) items.push(["river", "하천"]);
+    for (const [key, swatch, label] of [["roads", "road", "도로"], ["settlementAreas", "settlement-area", "정착지 영역"], ["fortifications", "fortification", "성·성곽"]]) {
+      if (view[key] && !element(layers[key]).closest(".layer").hidden) items.push([swatch, label]);
+    }
     if (view.contours && world.sourceKind !== "vectors") items.push(["contour", "등고선 {height} m", { height: world.contours.interval ?? view.contourInterval }]);
     if (view.geo && source.geojson) items.push(["vector", "GeoJSON"]);
     if (view.geo && view.importedContours && !element("imported-contour-layer").hidden) items.push(["contour", "원본 등고선"]);
@@ -485,7 +512,14 @@
     });
     const typeLabel = placeLabel(type, item);
     const subtitle = item.nativeName && item.nativeName !== originalName ? `${typeLabel} · ${item.nativeName}` : typeLabel;
-    box.append(node("h3", placeName(type, item)), node("p", subtitle), list, form);
+    box.append(node("h3", placeName(type, item)), node("p", subtitle));
+    if (type === "settlement" && world.scope !== "continent" && showsGenerated()) {
+      const layout = node("button", t("배치 편집"), "text-button settlement-layout-button");
+      layout.type = "button";
+      layout.addEventListener("click", () => openSettlementLayout(item));
+      box.append(layout);
+    }
+    box.append(list, form);
     if (item.kind === "custom") {
       const remove = node("button", t("가상 지명 삭제"), "text-button remove-label");
       remove.type = "button";
@@ -499,6 +533,97 @@
       box.append(remove);
     }
   }
+
+  function roadPair() {
+    if (!layoutPlace || !roadTarget.value) return null;
+    const id = Number(roadTarget.value);
+    return { a: Math.min(layoutPlace.id, id), b: Math.max(layoutPlace.id, id) };
+  }
+
+  function matchesRoad(road, pair) {
+    return road.a === pair.a && road.b === pair.b;
+  }
+
+  function updateRoadConnection() {
+    const pair = roadPair();
+    const override = pair && settings.infrastructureEdits.connections.find((road) => matchesRoad(road, pair));
+    roadConnection.disabled = !pair;
+    roadConnection.value = override ? (override.enabled ? "on" : "off") : "auto";
+    const roadExists = pair && world.infrastructure.roads.some((road) => matchesRoad(road, pair));
+    element("road-connection-status").textContent = pair ? t(roadExists ? "도로가 연결되어 있습니다." : "연결된 도로가 없습니다.") : "";
+  }
+
+  function openSettlementLayout(item) {
+    layoutPlace = item;
+    const edit = settings.infrastructureEdits.settlements.find((entry) => entry.id === item.id);
+    element("settlement-dialog-name").textContent = placeName("settlement", item);
+    const radiusLimit = infrastructure.maxRadiusKm(world);
+    for (const [id, value] of [["settlement-radius", edit?.radiusKm], ["settlement-wall-radius", edit?.wallRadiusKm]]) {
+      const input = element(id);
+      input.max = radiusLimit;
+      input.value = value === undefined ? "" : Math.min(value, radiusLimit);
+    }
+    element("settlement-castle").value = edit?.castle === undefined ? "auto" : edit.castle ? "on" : "off";
+    const prompt = node("option", t("정착지를 선택하세요"));
+    prompt.value = "";
+    roadTarget.replaceChildren(prompt);
+    for (const place of world.settlements) {
+      if (place.id === item.id) continue;
+      const option = node("option", placeName("settlement", place));
+      option.value = place.id;
+      roadTarget.append(option);
+    }
+    updateRoadConnection();
+    element("settlement-dialog-error").hidden = true;
+    layoutDialog.showModal();
+  }
+
+  function layoutError(key, values) {
+    const error = element("settlement-dialog-error");
+    error.textContent = t(key, values);
+    error.hidden = false;
+  }
+
+  roadTarget.addEventListener("change", updateRoadConnection);
+  element("settlement-dialog-close").addEventListener("click", () => layoutDialog.close());
+  element("settlement-layout-form").addEventListener("submit", (event) => {
+    event.preventDefault();
+    if (!layoutDialog.open || !layoutPlace) return;
+    const id = layoutPlace.id;
+    if (layoutPlace !== findPlace("settlement", id)) {
+      layoutDialog.close();
+      return;
+    }
+    const { connections, settlements } = settings.infrastructureEdits;
+    const nextSettlements = settlements.filter((entry) => entry.id !== id);
+    const radiusKm = element("settlement-radius").valueAsNumber;
+    const wallRadiusKm = element("settlement-wall-radius").valueAsNumber;
+    const castle = element("settlement-castle").value;
+    if (Number.isFinite(radiusKm) || Number.isFinite(wallRadiusKm) || castle !== "auto") {
+      nextSettlements.push({ id, radiusKm, wallRadiusKm, castle: castle === "auto" ? undefined : castle === "on" });
+    }
+    const pair = roadPair();
+    const rule = roadConnection.value;
+    const nextConnections = pair ? connections.filter((road) => !matchesRoad(road, pair)) : connections;
+    if (pair && rule !== "auto") nextConnections.push({ ...pair, enabled: rule === "on" });
+    if (nextConnections.length > files.infrastructureLimits.connections) {
+      layoutError("도로 연결은 최대 {count}개까지 지정할 수 있습니다.", { count: files.infrastructureLimits.connections });
+      return;
+    }
+    const nextSettings = files.normalizeSettings({
+      ...settings, infrastructureEdits: { connections: nextConnections, settlements: nextSettlements },
+    });
+    const nextLayout = infrastructure.generate(world, nextSettings);
+    if (pair && rule === "on" && !nextLayout.roads.some((road) => matchesRoad(road, pair))) {
+      layoutError("두 정착지를 육로로 연결할 수 없습니다.");
+      return;
+    }
+    settings = nextSettings;
+    world.infrastructure = nextLayout;
+    layoutDialog.close();
+    refreshView();
+    feedback("정착지 배치를 적용했습니다.");
+  });
 
   function scrollToSelectedPlace() {
     const list = element("place-list");
@@ -694,9 +819,10 @@
       return result;
     };
     const imported = nearest(world.geo.labels.filter((place) => place.kind === "custom" || (view.geo &&
-      (view.importedContours || place.kind !== "contour"))), 0.02);
+      (view.importedContours || place.kind !== "contour") && view[geoInfrastructureLayers[place.kind]] !== false)), 0.02);
     const showGenerated = showsGenerated();
-    const settlement = showGenerated && view.settlements && nearest(world.settlements, 0.018);
+    const settlement = showGenerated && (view.settlements ? nearest(world.settlements, 0.018)
+      : view.fortifications && nearest(world.infrastructure.castles, 0.018));
     const peak = showGenerated && view.labels && nearest(world.peaks, 0.018);
     if (imported) selectPlace("geo", imported.id, true);
     else if (settlement) selectPlace("settlement", settlement.id, true);
@@ -763,6 +889,7 @@
     const nextRenames = sameWorld ? renames : [];
     const isImported = source.heightmap || source.geojson;
     if (!sameSeed && !isImported) draft.terrainEdits = [];
+    if (!sameWorld) draft.infrastructureEdits = { connections: [], settlements: [] };
     const nextSource = !sameWorld && !isImported ? { ...source, labels: [] } : source;
     if (!buildWorld(draft, nextRenames, sameWorld, nextSource)) return;
     writeSettings();
@@ -818,7 +945,10 @@
     if (event.target.id === "name-script") return;
     const fromSeed = files.presetForSeed(element("seed").value);
     if (fromSeed) setDraftPreset(fromSeed, true);
-    if (event.target.id === "scope") updateExtentDefaults();
+    if (event.target.id === "scope") {
+      updateExtentDefaults();
+      updateInfrastructureTab();
+    }
     updateNameScriptControl();
     updateRanges();
     updateDraftState();
@@ -1060,7 +1190,7 @@
       button.setAttribute("aria-label", t("{format} 레이어 제거", { format }));
       button.addEventListener("click", () => {
         const nextSource = { ...source, [type]: null, geoEdits: type === "geojson" ? [] : source.geoEdits };
-        const nextSettings = type === "heightmap" ? { ...settings, terrainEdits: [] } : settings;
+        const nextSettings = type === "heightmap" ? { ...settings, terrainEdits: [], infrastructureEdits: { connections: [], settlements: [] } } : settings;
         if (buildWorld(nextSettings, renames, false, nextSource)) {
           updateDraftState();
           writeRegistration();
@@ -1089,6 +1219,7 @@
       button.hidden = onlyVectors;
       if (onlyVectors && button.getAttribute("aria-pressed") === "true") showSettingsTab("data");
     }
+    updateInfrastructureTab();
   }
 
   element("registration").addEventListener("change", updateImportOptions);
@@ -1188,7 +1319,7 @@
     const options = heightmapOptions();
     queueFile(event, async (file) => {
       const heightmap = await heightmapImport.read(file, options);
-      const nextSettings = { ...settings, terrainEdits: [] };
+      const nextSettings = { ...settings, terrainEdits: [], infrastructureEdits: { connections: [], settlements: [] } };
       const nextSource = { ...source, heightmap };
       if (buildWorld(nextSettings, [], false, nextSource)) {
         view.palette = "topographic";

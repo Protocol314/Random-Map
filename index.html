@@ -6,12 +6,12 @@
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' file:; style-src 'self' file:; img-src 'self' file: blob:; base-uri 'none'; form-action 'none'; connect-src 'none'; object-src 'none'">
   <meta name="referrer" content="no-referrer">
   <meta name="theme-color" content="#203b30">
-  <meta name="description" content="TRPG와 소설에 쓸 가상 지도를 생성하고 실제 지형을 불러와 2D·3D로 편집하는 지도 제작소입니다.">
+  <meta name="description" content="TRPG와 판타지 소설·만화에 쓸 세계 지도를 만들고, 지형과 마을, 도로, 성곽을 2D·3D로 편집하세요.">
   <meta property="og:type" content="website">
   <meta property="og:locale" content="ko_KR">
   <meta property="og:site_name" content="Random Map">
   <meta property="og:title" content="Random Map · 가상 지도 제작소">
-  <meta property="og:description" content="TRPG와 소설에 쓸 가상 지도를 생성하고 실제 지형을 불러와 2D·3D로 편집하는 지도 제작소입니다.">
+  <meta property="og:description" content="TRPG와 판타지 소설·만화에 쓸 세계 지도를 만들고, 지형과 마을, 도로, 성곽을 2D·3D로 편집하세요.">
   <meta property="og:url" content="https://random-map.jtech-co.workers.dev/">
   <meta property="og:image" content="https://random-map.jtech-co.workers.dev/media/random-map-og.png">
   <meta property="og:image:type" content="image/png">
@@ -31,6 +31,7 @@
   <script defer src="js/geojson-import.js"></script>
   <script defer src="js/zip-import.js"></script>
   <script defer src="js/files.js"></script>
+  <script defer src="js/infrastructure.js"></script>
   <script defer src="js/geography.js"></script>
   <script defer src="examples/bundled.js"></script>
   <script defer src="js/i18n.js"></script>
@@ -110,6 +111,7 @@
         <button type="button" data-settings-tab="basic" aria-controls="settings-basic" aria-pressed="true">일반</button>
         <button type="button" data-settings-tab="terrain" aria-controls="settings-terrain" aria-pressed="false">지형</button>
         <button type="button" data-settings-tab="details" aria-controls="settings-details" aria-pressed="false">세부</button>
+        <button type="button" data-settings-tab="infrastructure" aria-controls="settings-infrastructure" aria-pressed="false">시설</button>
         <button type="button" data-settings-tab="data" aria-controls="settings-data" aria-pressed="false">데이터</button>
       </nav>
       <form id="world-form" autocomplete="off">
@@ -179,6 +181,17 @@
           <label class="inline-field" for="region-count">행정구역 <input type="number" id="region-count" min="3" max="24" value="8"></label>
           <label class="inline-field" for="settlement-count">정착지 <input type="number" id="settlement-count" min="4" max="36" value="17"></label>
           <label class="inline-field" for="river-count">하천 상한 <input type="number" id="river-count" min="0" max="16" value="8"></label>
+        </div>
+        <div class="form-fields panel-scroll" id="settings-infrastructure" data-settings-page="infrastructure" hidden>
+          <fieldset class="infrastructure-fields" id="infrastructure-fields" aria-describedby="infrastructure-note">
+            <legend>도로·정착지·성곽</legend>
+            <label class="field" for="road-density"><span>도로 밀도 (%)</span><input id="road-density" type="number" min="0" max="100" value="45" required></label>
+            <label class="field" for="road-slope"><span>급경사 회피 (%)</span><input id="road-slope" type="number" min="0" max="100" value="65" required></label>
+            <label class="field" for="settlement-extent"><span>정착지 크기 (%)</span><input id="settlement-extent" type="number" min="0" max="200" value="100" required></label>
+            <label class="field" for="castle-count"><span>성 개수</span><input id="castle-count" type="number" min="0" max="8" value="0" required></label>
+            <label class="field" for="wall-extent"><span>성곽 크기 (%)</span><input id="wall-extent" type="number" min="0" max="200" value="100" required></label>
+          </fieldset>
+          <p class="source-note" id="infrastructure-note">도로·영역·성·성곽은 0이면 자동 생성하지 않습니다. 지명 목록에서 개별 편집할 수 있습니다.</p>
         </div>
         <div class="generation">
           <div class="generate-buttons">
@@ -265,6 +278,9 @@
               <label class="layer"><input type="checkbox" role="switch" id="show-labels" checked><span>지명</span></label>
               <label class="layer"><input type="checkbox" role="switch" id="show-settlements" checked><span>정착지</span></label>
               <label class="layer"><input type="checkbox" role="switch" id="show-rivers" checked><span>하천</span></label>
+              <label class="layer"><input type="checkbox" role="switch" id="show-roads" checked><span>도로</span></label>
+              <label class="layer"><input type="checkbox" role="switch" id="show-settlement-areas" checked><span>정착지 영역</span></label>
+              <label class="layer"><input type="checkbox" role="switch" id="show-fortifications" checked><span>성·성곽</span></label>
               <label class="layer"><input type="checkbox" role="switch" id="show-contours"><span>등고선</span></label>
               <label class="layer" id="generated-layer" hidden><input type="checkbox" role="switch" id="show-generated" checked><span>가상 요소</span></label>
               <label class="layer" id="geo-layer" hidden><input type="checkbox" role="switch" id="show-geo" checked><span>GeoJSON</span></label>
@@ -388,6 +404,36 @@
       <section id="place-detail" class="place-detail panel-scroll" aria-label="선택한 지명 정보" hidden></section>
     </aside>
   </main>
+  <dialog class="settlement-dialog panel-scroll" id="settlement-dialog" aria-labelledby="settlement-dialog-title">
+    <form id="settlement-layout-form" autocomplete="off">
+      <h2 id="settlement-dialog-title">정착지 배치</h2>
+      <p class="settlement-dialog-name" id="settlement-dialog-name"></p>
+      <div class="settlement-dialog-fields">
+        <fieldset class="generated-extent" aria-describedby="settlement-radius-note">
+          <legend>영역·성곽</legend>
+          <label class="field" for="settlement-radius"><span>정착지 반경 (km)</span><input id="settlement-radius" type="number" min="0" max="50000" step="any" placeholder="자동"></label>
+          <label class="field" for="settlement-castle"><span>성 표시</span>
+            <select id="settlement-castle"><option value="auto">자동</option><option value="on">성 배치</option><option value="off">성 제거</option></select>
+          </label>
+          <label class="field" for="settlement-wall-radius"><span>성곽 반경 (km)</span><input id="settlement-wall-radius" type="number" min="0" max="50000" step="any" placeholder="자동"></label>
+          <p id="settlement-radius-note">반경은 비워 두면 자동이며, 0이면 영역이나 성곽을 그리지 않습니다.</p>
+        </fieldset>
+        <fieldset class="generated-extent">
+          <legend>도로 연결</legend>
+          <label class="field" for="road-target"><span>연결할 정착지</span><select id="road-target"></select></label>
+          <label class="field" for="road-connection"><span>연결 방식</span>
+            <select id="road-connection" disabled><option value="auto">자동</option><option value="on">연결 추가</option><option value="off">연결 제외</option></select>
+          </label>
+          <p id="road-connection-status" aria-live="polite"></p>
+        </fieldset>
+      </div>
+      <p class="settlement-dialog-error" id="settlement-dialog-error" role="alert" hidden></p>
+      <div class="settlement-dialog-actions">
+        <button type="button" class="subtle-button" id="settlement-dialog-close" autofocus>닫기</button>
+        <button type="submit" class="primary-button">배치 적용</button>
+      </div>
+    </form>
+  </dialog>
   <div class="status" id="status" role="status" aria-live="polite"></div>
   <noscript><p class="no-script">지도 제작소를 사용하려면 JavaScript를 활성화하세요.</p></noscript>
 </body>

@@ -12,7 +12,7 @@
   const EPSILON = 1e-9;
   const kinds = new Set([
     "place", "region", "settlement", "peak", "river", "contour", "coastline",
-    "region-border", "boundary", "road", "water", "line", "area",
+    "region-border", "boundary", "road", "water", "line", "area", "settlement-area", "castle", "wall",
   ]);
   const isObject = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
   const bounded = (number, low, high) => typeof number === "number" && Number.isFinite(number) && number >= low && number <= high;
@@ -112,6 +112,19 @@
     return undefined;
   }
 
+  function infrastructureProperties(source, kind) {
+    const validId = (id) => Number.isSafeInteger(id) && id >= 0;
+    if (kind === "road") {
+      const { a, b } = source;
+      return validId(a) && validId(b) && a !== b ? { a, b } : {};
+    }
+    if (!["settlement", "settlement-area", "castle", "wall"].includes(kind)) return {};
+    const info = {};
+    if (validId(source.settlementId)) info.settlementId = source.settlementId;
+    if (kind !== "settlement" && bounded(source.radiusKm, 0, 50000)) info.radiusKm = source.radiusKm;
+    return info;
+  }
+
   function describe(properties, type, fallback = "") {
     const source = isObject(properties) ? properties : {};
     let name = "";
@@ -143,6 +156,7 @@
       nameEn: text(property(source, ["name:en", "name_en", "NAME_EN"])),
       kind: kind || { point: "place", line: "line", polygon: "area" }[type],
       level: elevation,
+      properties: source,
     };
   }
 
@@ -193,6 +207,7 @@
       features.push({
         id: features.length, type, points, name: text(info.name), nameEn: text(info.nameEn), kind: info.kind,
         level: info.level ?? (type === "point" ? points[2] ?? null : null),
+        ...infrastructureProperties(info.properties, info.kind),
       });
     }
 
@@ -294,6 +309,7 @@
         nameEn: item.nameEn,
         kind: kinds.has(item.kind) ? item.kind : { point: "place", line: "line", polygon: "area" }[item.type],
         level: level(item.level),
+        properties: item,
       });
     }
     return result.finish(dataset.title, normalizeBounds(dataset.bounds));
@@ -409,8 +425,9 @@
       return offset === 0 ? points : points.map((item) => ({ ...item, x: item.x + offset }));
     }
 
-    for (const { id, type, points, name, nameEn, kind, level: elevation } of dataset.features) {
-      const info = { id, name, nameEn, kind, level: elevation };
+    for (const item of dataset.features) {
+      const { id, type, points, name, nameEn, kind, level: elevation } = item;
+      const info = { id, name, nameEn, kind, level: elevation, ...infrastructureProperties(item, kind) };
       if (type === "point") {
         const [lon, lat, z] = points;
         const located = point([unwrapNear(lon, center), lat, z]);

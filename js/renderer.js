@@ -4,6 +4,12 @@
   const mix = (a, b, t) => a + (b - a) * t;
   const font = '"Malgun Gothic", "Apple SD Gothic Neo", system-ui, sans-serif';
   const contourStyles = { subtle: [0.7, 0.60], standard: [1, 1], bold: [1.65, 1.30] };
+  const roadInk = '#75513a';
+  const castleInk = '#673c47';
+  const infrastructureLayers = new Map([
+    ['road', 'roads'], ['settlement-area', 'settlementAreas'], ['castle', 'fortifications'], ['wall', 'fortifications'],
+  ]);
+  const castleSurface = { kind: 'castle' };
   const visualFoundationZ = -0.073;
   const detailSettings = {
     balanced: { minimumScale: 1, maxScale: 1.5, maxPixels: 4200000, rasterScale: 2.5, mesh: 84, zoomMesh: 128, voxels: 48, shadingScale: 1 },
@@ -202,6 +208,7 @@
   }
 
   const sizeCache = new WeakMap();
+  const infrastructureCache = new WeakMap();
   const geometrySize = (paths) => paths.reduce((total, path) => total + path.length, 0);
 
   function countPositions(collection, measure) {
@@ -212,7 +219,21 @@
   const customMarker = feature => typeof feature.id === 'string' && feature.id.startsWith('label-');
 
   function visibleFeature(feature, view) {
-    return (view.geo !== false || customMarker(feature)) && (view.importedContours !== false || feature.kind !== 'contour');
+    const layer = infrastructureLayers.get(feature.kind);
+    return (view.geo !== false || customMarker(feature)) && (view.importedContours !== false || feature.kind !== 'contour') &&
+      (!layer || view[layer] !== false);
+  }
+
+  function infrastructureShapes(infrastructure) {
+    if (!infrastructureCache.has(infrastructure)) {
+      const polygons = infrastructure.areas.map(area => ({ kind: 'settlement-area', rings: [area.ring] }));
+      const lines = infrastructure.roads.map(road => ({ kind: 'road', path: road.path }));
+      for (const castle of infrastructure.castles) {
+        if (castle.wall.length > 1) lines.push({ kind: 'wall', path: castle.wall });
+      }
+      infrastructureCache.set(infrastructure, { polygons, lines });
+    }
+    return infrastructureCache.get(infrastructure);
   }
 
   function featureStyle(feature, palette, view) {
@@ -227,54 +248,70 @@
       case 'region':
       case 'region-border':
       case 'boundary': return [palette.boundary, 1.45, 0.86, [4, 3], palette.boundary];
-      case 'road': return ['#885e44', 1.45, 0.9, [], '#a37a58'];
+      case 'road': return [roadInk, 1.2, 0.93, [], roadInk];
+      case 'settlement-area': return ['#936333', 1.12, 0.86, [], '#c98745'];
+      case 'castle':
+      case 'wall': return [castleInk, 1.72, 0.96, [], castleInk];
       default: return [palette.ink, 1.45, 0.82, [], '#8d9c69'];
     }
   }
 
-  function drawImportedShapes(ctx, world, view, palette, project, perspective, polygons) {
-    if (!world.geo || view.geo === false) return;
-    const items = polygons ? world.geo.polygons : world.geo.lines;
-    if (!items?.length) return;
-    const selectedId = view.selected?.type === 'geo' ? view.selected.id : null;
-    const size = countPositions(items, feature => polygons ? geometrySize(feature.rings) : feature.path.length);
-    const rate = Math.max(1, Math.ceil(size / (perspective ? 23000 : 65000)));
+  function drawShapes(ctx, world, view, palette, project, perspective, polygons) {
+    const key = polygons ? 'polygons' : 'lines';
+    const generated = view.generated !== false && world.infrastructure ? infrastructureShapes(world.infrastructure)[key] : [];
+    const imported = view.geo !== false ? world.geo?.[key] : [];
+    if (!generated.length && !imported?.length) return;
     const vectorOnly = world.sourceKind === 'vectors';
-    const detail = perspective && !vectorOnly ? { remaining: 9000, width: world.width - 1, height: world.height - 1 } : null;
     ctx.save();
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
-    for (const feature of items) {
-      if (!visibleFeature(feature, view)) continue;
-      const selected = selectedId === feature.id;
-      const [color, width, opacity, dash, fill] = featureStyle(feature, palette, view);
-      ctx.beginPath();
-      let fillable = polygons && (!perspective || vectorOnly);
-      if (polygons) {
-        for (const ring of feature.rings) {
-          const visible = tracePath(ctx, ring, project, Math.min(rate, Math.max(1, Math.floor((ring.length - 1) / 3))), feature, detail);
-          if (visible) ctx.closePath();
-          else fillable = false;
+    for (const items of [generated, imported]) {
+      if (!items?.length) continue;
+      const synthetic = items === generated;
+      const size = countPositions(items, feature => polygons ? geometrySize(feature.rings) : feature.path.length);
+      const rate = Math.max(1, Math.ceil(size / (perspective ? 23000 : 65000)));
+      const detail = perspective && !vectorOnly ? { remaining: 9000, width: world.width - 1, height: world.height - 1 } : null;
+      for (const feature of items) {
+        if (synthetic ? view[infrastructureLayers.get(feature.kind)] === false : !visibleFeature(feature, view)) continue;
+        const selected = !synthetic && view.selected?.type === 'geo' && view.selected.id === feature.id;
+        const [color, width, opacity, dash, fill] = featureStyle(feature, palette, view);
+        const settlementArea = feature.kind === 'settlement-area';
+        ctx.beginPath();
+        let fillable = polygons && (!perspective || vectorOnly || settlementArea);
+        if (polygons) {
+          for (const ring of feature.rings) {
+            const stride = Math.min(rate, Math.max(1, Math.floor((ring.length - 1) / 3)));
+            const visible = tracePath(ctx, ring, project, stride, feature, detail);
+            if (visible) ctx.closePath();
+            else fillable = false;
+          }
+        } else {
+          tracePath(ctx, feature.path, project, rate, feature, detail);
         }
-      } else {
-        tracePath(ctx, feature.path, project, rate, feature, detail);
+        if (fillable) {
+          ctx.fillStyle = selected ? '#a9803c' : fill;
+          ctx.globalAlpha = selected ? 0.34 : feature.kind === 'water' ? 0.35 : settlementArea ? 0.28 : 0.22;
+          ctx.fill('evenodd');
+        }
+        if (feature.kind === 'road' && !selected) {
+          ctx.strokeStyle = palette.glow;
+          ctx.lineWidth = width + 1.25;
+          ctx.globalAlpha = 0.60;
+          ctx.setLineDash([]);
+          ctx.stroke();
+        }
+        ctx.strokeStyle = selected ? '#8a491b' : color;
+        ctx.lineWidth = selected ? Math.max(2.5, width + 1) : width;
+        ctx.globalAlpha = selected ? 0.98 : Math.min(1, opacity);
+        ctx.setLineDash(selected ? [] : dash);
+        ctx.stroke();
       }
-      if (fillable) {
-        ctx.fillStyle = selected ? '#a9803c' : fill;
-        ctx.globalAlpha = selected ? 0.34 : feature.kind === 'water' ? 0.35 : 0.22;
-        ctx.fill('evenodd');
-      }
-      ctx.strokeStyle = selected ? '#8a491b' : color;
-      ctx.lineWidth = selected ? Math.max(2.5, width + 1) : width;
-      ctx.globalAlpha = selected ? 0.98 : Math.min(1, opacity);
-      ctx.setLineDash(selected ? [] : dash);
-      ctx.stroke();
     }
     ctx.restore();
   }
 
   function drawOverlays(ctx, world, view, palette, project, perspective) {
-    drawImportedShapes(ctx, world, view, palette, project, perspective, true);
+    drawShapes(ctx, world, view, palette, project, perspective, true);
     if (view.contours) {
       const lines = world.contours || [];
       const [width, opacity] = contourStyles[view.contourStyle] || contourStyles.standard;
@@ -293,13 +330,39 @@
     if (view.generated !== false && view.borders) {
       pathLayer(ctx, world.borders, project, palette.boundary, perspective ? 0.85 : 1.25, 0.85, [4, 3]);
     }
-    drawImportedShapes(ctx, world, view, palette, project, perspective, false);
+    drawShapes(ctx, world, view, palette, project, perspective, false);
+  }
+
+  function drawCastleMarker(ctx, x, y, palette) {
+    ctx.beginPath();
+    ctx.moveTo(x - 5.5, y + 4.5);
+    ctx.lineTo(x - 5.5, y - 5.5);
+    ctx.lineTo(x - 3.5, y - 5.5);
+    ctx.lineTo(x - 3.5, y - 2.5);
+    ctx.lineTo(x - 1, y - 2.5);
+    ctx.lineTo(x - 1, y - 5.5);
+    ctx.lineTo(x + 1, y - 5.5);
+    ctx.lineTo(x + 1, y - 2.5);
+    ctx.lineTo(x + 3.5, y - 2.5);
+    ctx.lineTo(x + 3.5, y - 5.5);
+    ctx.lineTo(x + 5.5, y - 5.5);
+    ctx.lineTo(x + 5.5, y + 4.5);
+    ctx.closePath();
+    ctx.fillStyle = castleInk;
+    ctx.strokeStyle = palette.glow;
+    ctx.lineWidth = 1.1;
+    ctx.fill();
+    ctx.stroke();
   }
 
   function drawLabels(ctx, world, view, palette, project, bounds, perspective, reserved) {
     const occupied = [];
     const points = [];
     const markerCells = new Set();
+    const castles = new Map();
+    if (view.generated !== false && view.fortifications !== false) {
+      for (const castle of world.infrastructure?.castles || []) castles.set(castle.id, castle);
+    }
     const selectionMatches = (type, id) => view.selected?.type === type && view.selected.id === id;
     const add = (items, type, drawPoints = false) => {
       for (const item of items || []) {
@@ -308,25 +371,35 @@
         const imported = type === 'geo';
         const marker = imported ? drawPoints : type !== 'region';
         if (imported && (!visibleFeature(item, view) || (!marker && !view.labels && !selected))) continue;
-        const position = project(item, imported ? item : undefined);
+        const fortress = type === 'settlement' ? castles.get(item.id) : null;
+        const castle = Boolean(fortress || type === 'castle' || (imported && marker && item.kind === 'castle'));
+        const label = type !== 'settlement' || view.settlements || selected;
+        if (!label && !castle) continue;
+        if (fortress) castles.delete(item.id);
+        const position = project(fortress || item, imported ? item : castle ? castleSurface : undefined);
         if (position && position.x >= bounds.left && position.x <= bounds.right && position.y >= bounds.top && position.y <= bounds.bottom) {
           if (imported && marker) {
             const cell = `${Math.floor(position.x / 6)}:${Math.floor(position.y / 6)}`;
             if (markerCells.has(cell) && !selected && !customMarker(item)) continue;
             markerCells.add(cell);
           }
-          points.push({ ...position, item, type, selected, marker });
-          if (marker) occupied.push({ left: position.x - 3, right: position.x + 3, top: position.y - 3, bottom: position.y + 3 });
+          points.push({ ...position, item, type, selected, marker, castle, label });
+          const clearance = castle ? 6.5 : 3;
+          if (marker) occupied.push({ left: position.x - clearance, right: position.x + clearance, top: position.y - clearance, bottom: position.y + clearance });
         }
       }
     };
     if (view.generated !== false) {
       add(world.regions, 'region');
-      if (view.settlements || view.selected?.type === 'settlement') add((world.settlements || []).filter(item => view.settlements || selectionMatches('settlement', item.id)), 'settlement');
+      if (view.settlements || view.selected?.type === 'settlement' || castles.size) add(world.settlements, 'settlement');
+      add(castles.values(), 'castle');
       if (view.labels || view.selected?.type === 'peak') add((world.peaks || []).filter(item => view.labels || selectionMatches('peak', item.id)), 'peak');
     }
     if (world.geo) {
-      add(world.geo.points, 'geo', true);
+      const imported = world.geo.points || [];
+      const castlesFirst = imported.filter(item => item.kind === 'castle');
+      add(castlesFirst, 'geo', true);
+      add(castlesFirst.length ? imported.filter(item => item.kind !== 'castle') : imported, 'geo', true);
       add((world.geo.labels || []).filter(item => item.geometry !== 'point'), 'geo');
     }
     const priority = (point) => {
@@ -344,7 +417,7 @@
     const lineLabels = new Set();
     let geometryLabels = 0;
     for (const point of points) {
-      const { item, x, y, type, selected, marker } = point;
+      const { item, x, y, type, selected, marker, castle, label } = point;
       if (selected) {
         ctx.beginPath();
         ctx.strokeStyle = '#f6d482';
@@ -355,7 +428,8 @@
         ctx.lineWidth = 0.75;
         ctx.stroke();
       }
-      if (type === 'settlement' || (type === 'geo' && marker && item.kind !== 'peak')) {
+      if (castle) drawCastleMarker(ctx, x, y, palette);
+      else if (type === 'settlement' || (type === 'geo' && marker && item.kind !== 'peak')) {
         const major = item.kind === 'capital' || item.kind === 'city';
         const pin = item.kind === 'capital' || customMarker(item);
         const radius = pin ? 3.9 : major ? 2.8 : type === 'geo' ? 2.7 : 2.1;
@@ -389,7 +463,7 @@
       const nameVariant = atlas.names?.displayName?.(item, view.nameScript);
       const name = nameVariant && nameVariant !== item.name
         ? nameVariant : view.language === 'en' && item.nameEn ? item.nameEn : item.name;
-      if ((!view.labels && !selected) || !name) continue;
+      if (!label || (!view.labels && !selected) || !name) continue;
       const lineLabel = type === 'geo' && (item.kind === 'contour' || item.kind === 'coastline')
         ? `${item.kind}:${name}` : null;
       if (lineLabel && !selected && lineLabels.has(lineLabel)) continue;
@@ -1025,8 +1099,9 @@
       if (point.x < 0 || point.x > 1 || point.y < 0 || point.y > 1) return null;
       let elevation;
       if (voxels) elevation = voxels.heightAt(point.x, point.y);
-      else if ((original && !vertical.vectorOnly) || vertical.bathymetry) elevation = mesh.heightAt(point.x, point.y);
-      else {
+      else if (!vertical.vectorOnly && (original || vertical.bathymetry || infrastructureLayers.has(feature?.kind))) {
+        elevation = mesh.heightAt(point.x, point.y);
+      } else {
         const value = vertical.vectorOnly && Number.isFinite(point.z) ? point.z
           : vertical.vectorOnly && feature?.kind === 'contour' && Number.isFinite(feature.level) ? feature.level
             : elevationAt(world, point.x, point.y);

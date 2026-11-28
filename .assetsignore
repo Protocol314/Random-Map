@@ -14,6 +14,7 @@
 !/js/geojson-import.js
 !/js/heightmap-import.js
 !/js/i18n.js
+!/js/infrastructure.js
 !/js/names.js
 !/js/renderer.js
 !/js/terrain.js

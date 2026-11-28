@@ -8,15 +8,18 @@
     seaLevel: 46, relief: 62, roughness: 48,
     get peakHeight() { return peakLimit(this.preset); },
     regionCount: 8, settlementCount: 17, riverCount: 8,
+    roadDensity: 0, roadSlope: 65, settlementExtent: 0, castleCount: 0, wallExtent: 100,
   });
   const displayDefaults = Object.freeze({
     mode: "2d", palette: "atlas", contours: false, borders: true,
     rivers: true, labels: true, settlements: true, contourInterval: 200, exaggeration: 1,
     geo: true, importedContours: true, contourStyle: "standard", generated: true, viewportSize: "normal", terrainStyle: "surface",
     terrainScale: "visual", nameScript: "default", voxelBlockSize: null, voxelLayerHeight: null,
+    roads: true, settlementAreas: true, fortifications: true,
   });
   const format = "random-map";
   const maxFileBytes = 32 * 1024 * 1024;
+  const infrastructureLimits = Object.freeze({ connections: 64, settlements: 96, maxRadiusKm: 50000 });
   const placeTypes = ["settlement", "region", "peak"];
   const presets = Object.freeze({ continent: "대륙", archipelago: "군도", peninsula: "반도", highlands: "고원" });
   const scopes = Object.freeze({ continent: "대륙", country: "나라", province: "주·도", district: "시·군·구" });
@@ -53,13 +56,45 @@
     const shapes = Object.keys(presets);
     const [sample] = crypto.getRandomValues(new Uint32Array(1));
     const preset = shapes[sample % shapes.length];
-    return normalizeSettings({ preset, seed: randomSeed(preset), style: defaultNamingStyle(language) });
+    const style = defaultNamingStyle(language);
+    return normalizeSettings({
+      preset, seed: randomSeed(preset), style,
+      roadDensity: 45, settlementExtent: 100, castleCount: style === "en" ? 2 : 0,
+    });
   }
 
   function legacyDigits(seed) {
     let state = 2166136261;
     for (const character of seed) state = Math.imul(state ^ character.codePointAt(0), 16777619);
     return String((state >>> 0) % 100000000).padStart(8, "0");
+  }
+
+  function normalizeInfrastructureEdits(value) {
+    const connections = new Map();
+    const settlements = new Map();
+    const { connections: maxConnections, settlements: maxSettlements, maxRadiusKm } = infrastructureLimits;
+    const validId = (id) => Number.isInteger(id) && id >= 0 && id < maxSettlements;
+    if (Array.isArray(value?.connections)) {
+      for (const entry of value.connections.slice(0, maxConnections)) {
+        if (!isObject(entry) || !validId(entry.a) || !validId(entry.b) || entry.a === entry.b ||
+            typeof entry.enabled !== "boolean") continue;
+        const a = Math.min(entry.a, entry.b);
+        const b = Math.max(entry.a, entry.b);
+        connections.set(a * maxSettlements + b, { a, b, enabled: entry.enabled });
+      }
+    }
+    if (Array.isArray(value?.settlements)) {
+      for (const entry of value.settlements.slice(0, maxSettlements)) {
+        if (!isObject(entry) || !validId(entry.id)) continue;
+        const { id, radiusKm, castle, wallRadiusKm } = entry;
+        const edit = { id };
+        if (within(radiusKm, 0, maxRadiusKm)) edit.radiusKm = radiusKm;
+        if (typeof castle === "boolean") edit.castle = castle;
+        if (within(wallRadiusKm, 0, maxRadiusKm)) edit.wallRadiusKm = wallRadiusKm;
+        if (Object.keys(edit).length > 1) settlements.set(id, edit);
+      }
+    }
+    return { connections: [...connections.values()], settlements: [...settlements.values()] };
   }
 
   function normalizeSettings(value = {}) {
@@ -69,6 +104,8 @@
       ["seaLevel", 0, 100], ["relief", 0, 100], ["roughness", 0, 100],
       ["regionCount", 3, 24], ["settlementCount", 4, 36], ["riverCount", 0, 16],
       ["waterLevel", -12000, 12000],
+      ["roadDensity", 0, 100], ["roadSlope", 0, 100], ["settlementExtent", 0, 200],
+      ["castleCount", 0, 8], ["wallExtent", 0, 200],
     ];
     const seed = safeText(source.seed);
     const settings = {
@@ -106,6 +143,7 @@
       if (within(edit.brushAspect, minKm / maxKm, maxKm / minKm)) stamp.brushAspect = edit.brushAspect;
       return [stamp];
     }) : [];
+    settings.infrastructureEdits = normalizeInfrastructureEdits(source.infrastructureEdits);
     return settings;
   }
 
@@ -124,7 +162,8 @@
     for (const key of ["voxelBlockSize", "voxelLayerHeight"]) {
       if (within(source[key], Number.MIN_VALUE, 50000000)) view[key] = source[key];
     }
-    for (const key of ["contours", "borders", "rivers", "labels", "settlements", "geo", "importedContours", "generated"]) {
+    for (const key of ["contours", "borders", "rivers", "labels", "settlements", "geo", "importedContours", "generated",
+      "roads", "settlementAreas", "fortifications"]) {
       if (typeof source[key] === "boolean") view[key] = source[key];
     }
     return view;
@@ -510,21 +549,58 @@
       return coordinates;
     };
     const features = [];
+    function feature(kind, type, coordinates, properties) {
+      features.push({ type: "Feature", properties: { kind, ...properties }, geometry: { type, coordinates } });
+    }
     function lines(type, paths, properties = {}) {
       const coordinates = paths.filter((path) => path.length > 1).map((path) => path.map(position));
-      if (coordinates.length) features.push({
-        type: "Feature", properties: { kind: type, ...properties },
-        geometry: { type: "MultiLineString", coordinates },
-      });
+      if (coordinates.length) feature(type, "MultiLineString", coordinates, properties);
     }
     function points(type, places) {
       for (const place of places) {
-        const { name, nativeName, elevation, population, area, regionId, kind } = place;
-        features.push({
-          type: "Feature", properties: { kind: type, name, nativeName, placeType: kind, elevation, population, areaKm2: area, regionId },
-          geometry: { type: "Point", coordinates: position(place) },
+        const { id, name, nativeName, elevation, population, area, regionId, kind } = place;
+        feature(type, "Point", position(place), {
+          name, nativeName, placeType: kind, elevation, population, areaKm2: area, regionId,
+          settlementId: type === "settlement" ? id : undefined,
         });
       }
+    }
+    function outerRing(ring) {
+      const coordinates = ring.map(position);
+      const first = coordinates[0];
+      const last = coordinates.at(-1);
+      if (first[0] !== last[0] || first[1] !== last[1]) coordinates.push(first);
+      let winding = 0;
+      let previous = ring.at(-1);
+      for (const point of ring) {
+        winding += previous.x * point.y - point.x * previous.y;
+        previous = point;
+      }
+      // The map y axis points south, so positive screen winding is clockwise in WGS84.
+      return winding > 0 ? coordinates.reverse() : coordinates;
+    }
+    function infrastructure() {
+      if (!world.infrastructure) return;
+      const { roads, areas, castles } = world.infrastructure;
+      const settlementsById = new Map(world.settlements.map((settlement) => [settlement.id, settlement]));
+      for (const { a, b, path } of roads) {
+        if (path.length > 1) feature("road", "LineString", path.map(position), { a, b });
+      }
+      for (const { id, ring, radiusKm } of areas) {
+        if (ring.length >= 3) feature("settlement-area", "Polygon", [outerRing(ring)], {
+          settlementId: id, radiusKm,
+        });
+      }
+      for (const castle of castles) {
+        const { id, wall, radiusKm } = castle;
+        const { name, elevation } = settlementsById.get(id) ?? {};
+        const properties = { settlementId: id, radiusKm };
+        feature("castle", "Point", position(castle), { ...properties, name, elevation });
+        if (wall.length > 1) feature("wall", "LineString", wall.map(position), properties);
+      }
+    }
+    function importedProperties({ name, nameEn, level, a, b, settlementId, radiusKm }) {
+      return { name, "name:en": nameEn || undefined, elevation: level, a, b, settlementId, radiusKm };
     }
     lines("coastline", world.coastlines);
     for (const contour of world.contours) lines("contour", contour.paths, { elevation: contour.level });
@@ -534,17 +610,18 @@
       points("region", world.regions);
       points("settlement", world.settlements);
       points("peak", world.peaks);
+      infrastructure();
     }
     for (const point of world.geo?.points || []) {
-      features.push({ type: "Feature", properties: { name: point.name, "name:en": point.nameEn || undefined, kind: point.kind, elevation: point.level },
-        geometry: { type: "Point", coordinates: position(point) } });
+      feature(point.kind, "Point", position(point), importedProperties(point));
     }
-    for (const line of world.geo?.lines || []) lines(line.kind, [line.path], { name: line.name, "name:en": line.nameEn || undefined, elevation: line.level });
+    for (const line of world.geo?.lines || []) {
+      const properties = importedProperties(line);
+      if (["road", "wall"].includes(line.kind)) feature(line.kind, "LineString", line.path.map(position), properties);
+      else lines(line.kind, [line.path], properties);
+    }
     for (const polygon of world.geo?.polygons || []) {
-      features.push({
-        type: "Feature", properties: { name: polygon.name, "name:en": polygon.nameEn || undefined, kind: polygon.kind, elevation: polygon.level },
-        geometry: { type: "Polygon", coordinates: polygon.rings.map((ring) => ring.map(position)) },
-      });
+      feature(polygon.kind, "Polygon", polygon.rings.map((ring) => ring.map(position)), importedProperties(polygon));
     }
     return new Blob([JSON.stringify({
       type: "FeatureCollection",
@@ -557,7 +634,7 @@
   }
 
   atlas.files = {
-    defaults, displayDefaults, presets, scopes, prefixes, presetForSeed, randomSeed, safeText,
+    defaults, displayDefaults, infrastructureLimits, presets, scopes, prefixes, presetForSeed, randomSeed, safeText,
     defaultNamingStyle, newMapSettings, peakLimit,
     normalizeSettings, normalizeView, normalizeRenames, normalizeRegistration,
     readProject, project, download, canvasImage, heightmap, mesh, voxelObj, vectors, zip,

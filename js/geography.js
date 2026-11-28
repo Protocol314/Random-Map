@@ -39,6 +39,7 @@
       world.nativeHeight = source.heightmap.height;
     }
     const generatedTitle = atlas.names.apply(world, settings.style, seed, settings.scope).name;
+    world.infrastructure = atlas.infrastructure.generate(world, settings);
     const title = source.heightmap?.title || source.geojson?.title || generatedTitle;
     attach(world, source);
     return { world, title };
